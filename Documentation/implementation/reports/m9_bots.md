@@ -476,3 +476,46 @@ These affect human players too:
   their pickups are not recognised by `bot_item` or never score. Not yet checked.
 - The soak counts standing still, not wandering without purpose; frags are the
   only quality signal.
+
+## Hearing, lot B5 (2026-12-02)
+
+Bots now hear enemies through the audio stream a network client plays (contract:
+[bot contracts, Hearing](../../contracts/bot_contracts.md#b3-bloodbath-brain)).
+
+### Delivered
+
+- A bot starts its peer audio stream on join (`begin_audio`) and drains it every
+  tick. A sound counts when its emitter is an enemy roster player and its
+  loudness at the bot's eye, as the client mixer computes it, reaches the skill
+  threshold (0.35 easy to 0.08 expert). The loudest such noise of a tick is
+  remembered.
+- With no enemy in view and at least 35 % health, a new noise becomes the
+  target: the bot turns toward it and chases its position; sight then takes
+  over. Hearing never fires.
+- A chase that no route reaches now drops the target at once and ignores noises
+  for three seconds. Without this, hearing raised soak stalls from 6 to 48: bots
+  on islands kept unreachable targets and stood until they forgot them.
+
+### Verification (Windows 10, MSVC 19.44, `dev`, retail data)
+
+- `ctest -L bots` 4/4. In `network.server_bots` both listening bots heard a
+  bot's shots, attributed to its object and position; the 90 s match perceived
+  2,184 noises and took 23 targets from them (frags 23 before the chase fix,
+  29 after; 18 without hearing).
+- All-maps soak, 6 bots, 300 s each: passed.
+
+  | | Before hearing | With hearing |
+  | --- | ---: | ---: |
+  | Frags | 2,416 | 2,604 |
+  | Sightings | 14,031 | 15,175 |
+  | Stalls | 6 | 3 |
+
+  `bb_bloodkeep` rose from 157 to 177 frags and `bb_bridge` from 55 to 72. The
+  stalls left are one blocked route on `bb_bridge` and an off-graph ledge on
+  `bb_deathcanyon`. `network.bot_soak` now allows at most 3 stalls per map.
+
+### Known limits
+
+- Only noises a player makes count: an explosion's emitter is the projectile,
+  not its shooter, so distant explosions are not investigated.
+- No memory of several noises: the loudest of each tick wins.

@@ -11,11 +11,11 @@ namespace OpenBlood2
     BotSkill bot_skill(unsigned level)
     {
         static constexpr std::array<BotSkill, 5> table{{
-            {.85f, .11f, 3.5f, .02f, 2000, .3f},
-            {.6f, .075f, 5.f, .03f, 2600, .5f},
-            {.42f, .05f, 7.f, .04f, 3200, .7f},
-            {.3f, .032f, 9.f, .05f, 4000, .85f},
-            {.2f, .018f, 12.f, .06f, 5000, 1.f},
+            {.85f, .11f, 3.5f, .02f, 2000, .3f, .35f},
+            {.6f, .075f, 5.f, .03f, 2600, .5f, .28f},
+            {.42f, .05f, 7.f, .04f, 3200, .7f, .2f},
+            {.3f, .032f, 9.f, .05f, 4000, .85f, .14f},
+            {.2f, .018f, 12.f, .06f, 5000, 1.f, .08f},
         }};
         return table[std::clamp(level, 1u, 5u) - 1];
     }

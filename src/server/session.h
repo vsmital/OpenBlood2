@@ -185,6 +185,9 @@ namespace OpenBlood2
         // Brain (lot B3).
         std::uint64_t bot_sightings = 0, bot_shots = 0, bot_weapon_switches = 0, bot_item_goals = 0, bot_chases = 0;
         std::uint64_t bot_escapes = 0, bot_item_approaches = 0, bot_items_abandoned = 0;
+        // Hearing (B5): enemy sounds a bot perceived, and goals it took from them.
+        std::uint64_t bot_sounds_heard = 0, bot_hearings = 0;
+        std::uint64_t bot_chases_dropped = 0; // Chases whose goal no route reached.
         // Diagnostic wall time: the bot pump and the simulation step of every tick.
         double bot_seconds = 0, step_seconds = 0, bot_think_seconds = 0, player_seconds = 0;
         // Dead bots request USE after this many ticks, then once per second.
@@ -354,6 +357,7 @@ namespace OpenBlood2
         void steer_bot(Bot&, MovementInput&);
         void think_bot(Bot&, MovementInput&, bool& primary, bool& alternate);
         void sense_bot(Bot&);
+        void hear_bot(Bot&, const std::vector<Net::AudioEvent>&);
         void choose_bot_weapon(Bot&, float distance);
         bool bot_sees(const Bot&, ObjectId target, DVector& point) const;
         void drive_bot(Bot&, DVector direction, MovementInput&);

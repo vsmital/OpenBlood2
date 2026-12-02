@@ -47,6 +47,12 @@ namespace OpenBlood2
         std::vector<std::pair<ObjectId, std::uint64_t>> ignored;
         DVector goal{};             // Chase or item route goal.
         std::uint64_t approach_until = 0; // Direct approach to the item once its route ends.
+        // Hearing: the loudest enemy noise of the last tick that passed the
+        // skill threshold, and when it was heard.
+        ObjectId heard;
+        DVector heard_at{};
+        std::uint64_t heard_tick = 0;
+        std::uint64_t deaf_until = 0; // Noises ignored until then (after an unreachable chase).
     };
 
     // One in-process headless client. It owns only client-side state: CMoveMgr

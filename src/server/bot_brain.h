@@ -15,6 +15,7 @@ namespace OpenBlood2
         float fire_cone = 0;   // Extra radians of tolerated aim error before firing.
         float vision = 0;      // Units a bot can see an enemy at.
         float awareness = 0;   // 0..1: how readily items are wanted and jumps used.
+        float hearing = 1;     // Quietest attenuated loudness (0..1) a bot reacts to.
     };
     // Levels 1 (easy) to 5 (hard); others clamp.
     BotSkill bot_skill(unsigned level);

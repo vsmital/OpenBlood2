@@ -161,6 +161,34 @@ namespace
         BotIntent invalid;
         invalid.aim = PlayerRotation{std::nanf(""), 0};
         CHECK(!session.set_bot_intent(bots[0], invalid) && !session.set_bot_intent(999999, {}));
+        // Hearing (B5): a bot firing is heard through the client audio stream by
+        // the bots within its sound's radius, attributed to its object and position.
+        {
+            MovementSetup shooter;
+            CHECK(session.movement_setup(bots[1], shooter, error));
+            BotIntent fire;
+            fire.primary = true;
+            CHECK(session.set_bot_intent(bots[1], fire));
+            const auto heard = session.bot_sounds_heard;
+            CHECK(ticks(60) && session.set_bot_intent(bots[1], {}));
+            const auto at = session.bot_position(bots[1]);
+            CHECK(at);
+            unsigned listeners = 0;
+            for (const auto listener : {bots[0], bots[2]})
+            {
+                const auto* mind = session.bot_mind(listener);
+                CHECK(mind);
+                // Earlier footsteps of the walking bot may be what it remembers.
+                if (mind->heard != shooter.owner.object)
+                    continue;
+                ++listeners;
+                CHECK(std::hypot(mind->heard_at.x - at->x, mind->heard_at.z - at->z) < 600);
+            }
+            const auto* self = session.bot_mind(bots[1]);
+            CHECK(self && self->heard != shooter.owner.object); // Never its own noise.
+            std::cout << "Bot hearing: " << listeners << " of 2 bots heard the shots ("
+                      << session.bot_sounds_heard - heard << " perceptions)\n";
+        }
         // Death through the original damage path, then the bot's own USE respawn.
         auto& game = const_cast<GameSession&>(session.game());
         MovementSetup attacker_setup, victim_setup;
@@ -334,9 +362,11 @@ namespace
                 frags += player->m_Frags;
         std::cout << "Bot match 90 s: sightings " << session.bot_sightings << ", shots " << session.bot_shots
                   << ", switches " << session.bot_weapon_switches << ", items " << session.bot_item_goals
-                  << ", chases " << session.bot_chases << ", frags " << frags << ", respawns " << session.bot_respawns
+                  << ", chases " << session.bot_chases << ", heard " << session.bot_sounds_heard << ", hearings "
+                  << session.bot_hearings << ", frags " << frags << ", respawns " << session.bot_respawns
                   << '\n';
         CHECK(session.bot_sightings > 0 && session.bot_shots > 0 && session.bot_chases > 0);
+        CHECK(session.bot_sounds_heard > 0 && session.bot_hearings > 0); // Hearing (B5) takes part.
         CHECK(frags >= 2 && session.bot_respawns >= 2);
         CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
         std::cout << "Retail Bloodbath bot match: sight, aim and fire, weapon choice, chases, original frags and "

@@ -121,6 +121,55 @@ namespace OpenBlood2
         mind.chasing = false;
     }
 
+    void ServerSession::hear_bot(Bot& bot, const std::vector<Net::AudioEvent>& audio)
+    {
+        // The sounds a network client plays, judged as its mixer would at the
+        // bot's eye (AudioMixer: full inside the inner radius, silent past the
+        // outer one, linear between, times the volume). Only noises an enemy
+        // player emits count; who made them comes from the event's emitter, the
+        // same identity the client receives. Walls do not muffle client audio
+        // either, so a bot hears what a human in its place would hear.
+        if (!bot.movement.ready())
+            return;
+        auto& mind = bot.mind;
+        const auto skill = bot_skill(rules_.bot_skill);
+        const auto& setup = bot.movement.setup();
+        auto ear = bot.movement.movement().body.position;
+        ear.y += setup.eye_level;
+        const auto self = setup.owner.object;
+        const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
+        DBYTE team = 0;
+        for (const auto& player : mind.roster)
+            if (player.object == self)
+                team = player.team;
+        float loudest = 0;
+        for (const auto& event : audio)
+        {
+            const auto* sound = std::get_if<Net::SoundStart>(&event.value);
+            if (!sound || sound->parameters.space == SoundSpace::Local || !sound->owner || sound->owner == self)
+                continue;
+            const auto enemy = std::find_if(mind.roster.begin(), mind.roster.end(), [&](const auto& player)
+                                            { return player.object == sound->owner; });
+            if (enemy == mind.roster.end() || (teams && team && enemy->team == team))
+                continue;
+            const auto& r = sound->parameters;
+            const auto offset = vector_subtract(sound->position, ear);
+            const float distance = std::sqrt(vector_dot(offset, offset));
+            const float gain = distance <= r.inner_radius   ? 1.f
+                               : distance >= r.outer_radius ? 0.f
+                                                            : (r.outer_radius - distance) / (r.outer_radius - r.inner_radius);
+            const float loudness = gain * r.volume;
+            if (!std::isfinite(loudness) || loudness < skill.hearing || loudness <= loudest)
+                continue;
+            loudest = loudness;
+            mind.heard = sound->owner;
+            mind.heard_at = sound->position;
+            mind.heard_tick = ticks_;
+        }
+        if (loudest > 0)
+            ++bot_sounds_heard;
+    }
+
     void ServerSession::choose_bot_weapon(Bot& bot, float distance)
     {
         auto& mind = bot.mind;
@@ -182,6 +231,33 @@ namespace OpenBlood2
         {
             mind.target = {}; // Forgotten after six unseen seconds.
             mind.chasing = false;
+        }
+        // Hearing: an enemy heard this tick while none is in view turns the bot
+        // toward the noise and sends it there (the chase below); sight then
+        // takes over. It never fires on hearing alone. A new noise replaces a
+        // target unseen for two seconds; the same enemy's noise refreshes where
+        // it is chased. A bot under 35 % health keeps going for health instead.
+        if (mind.heard && mind.heard_tick == ticks_ && ticks_ >= mind.deaf_until && !mind.visible && mind.stats &&
+            mind.stats->health >= .35f * std::max(1.f, mind.stats->max_health))
+        {
+            if (mind.target == mind.heard)
+            {
+                if (flat(mind.goal, mind.heard_at) > 256)
+                    mind.chasing = false; // Replan toward the new noise.
+                mind.seen = mind.heard_at;
+                mind.seen_tick = ticks_;
+            }
+            else if (!mind.target || ticks_ > mind.seen_tick + 120)
+            {
+                mind.target = mind.heard;
+                mind.seen = mind.heard_at;
+                mind.seen_tick = ticks_;
+                mind.seen_velocity = {};
+                mind.chasing = false;
+                mind.item = {};
+                mind.approach_until = 0;
+                ++bot_hearings;
+            }
         }
         const float distance = mind.target ? flat(eye, mind.seen) : 0;
         const auto* weapon = bot.loadout ? bot_weapon(bot.loadout->weapons[0]) : nullptr;
@@ -251,8 +327,19 @@ namespace OpenBlood2
                         if (!mind.chasing)
                             ++bot_chases;
                         mind.goal = mind.seen;
+                        mind.chasing = true;
                     }
-                    mind.chasing = true;
+                    else
+                    {
+                        // Unreachable from here (another region, or off the graph):
+                        // let it go so the bot roams or escapes instead of standing
+                        // until it forgets, and ignore noises for three seconds so
+                        // the next one does not grab it straight back.
+                        mind.target = {};
+                        mind.chasing = false;
+                        mind.deaf_until = ticks_ + 180;
+                        ++bot_chases_dropped;
+                    }
                 }
                 if (mind.chasing && bot.next >= bot.route.size() && flat(body.position, mind.seen) <= 48)
                 {

@@ -731,6 +731,13 @@ namespace OpenBlood2
             error = "Bot movement cannot bind its admitted player";
             return false;
         }
+        // Like a peer entering its baseline: currently playing voices, then
+        // every later sound start and end.
+        if (!begin_audio(joined.player, error))
+        {
+            leave(joined.player);
+            return false;
+        }
         bot.joined = joined;
         return true;
     }
@@ -971,6 +978,12 @@ namespace OpenBlood2
             else if (std::holds_alternative<Net::LevelChanging>(event.value))
                 bot.changing_level = true;
         }
+        // The audio stream a network client plays: every sound start the
+        // server broadcasts, with its emitter and position (hearing, B5).
+        std::vector<Net::AudioEvent> audio;
+        if (!take_audio_events(id, audio, error))
+            return false;
+        hear_bot(bot, audio);
         for (const auto& ack : acks)
             bot.command_acknowledged = std::max(bot.command_acknowledged, ack.sequence);
         // The receiving order of a NetworkClient pump: ACK, setup, impulses.

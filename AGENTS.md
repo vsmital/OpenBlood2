@@ -59,7 +59,7 @@ session on Back, one server per process, Esc/B canceling active text fields firs
 released play keys, the reserved gameplay port, UTF-8-safe host names and the
 dedicated server's `--no-lan`.
 
-[Multiplayer bots](Documentation/contracts/bot_contracts.md) (lots B1–B4, `--bots N`) are in-process
+[Multiplayer bots](Documentation/contracts/bot_contracts.md) (lots B1–B5, `--bots N`) are in-process
 headless clients owned by ServerSession: admitted through `join`, they send only
 movement reports, commands and weapon frames and read only what a peer receives,
 using their own `NetworkMovement` over a shared 20 Hz collision replica built from
@@ -76,11 +76,12 @@ every generation input: raise `navigation_generator_version` with any change to
 generation output, and keep refused files regenerated, never partly used. Roaming uses
 strongly connected regions (drops are one-way); only an off-graph or dead-end bot walks
 directly. The all-maps soak (`soak` mode, `-DBLOOD2_BOT_SOAK=ON`) fails on any bot
-warning or more than 5 stalls per map; it found server bugs that hit humans too: session
+warning or more than 3 stalls per map; it found server bugs that hit humans too: session
 strings are reused after a 16,384-release quarantine, an embedded network spawn takes
 the next-marker retry, and an eye-blocked shot keeps its spread direction. Lot B3's
 brain (`bot_think.cpp`, tables in `bot_brain.cpp`, `--bot-skill 1..5`) reads only
-the roster, private stats/loadout, the bot snapshot replica and its own sight rays;
+the roster, private stats/loadout, the bot snapshot replica, its own sight rays and
+(lot B5) the peer audio stream, hearing only enemy noises a human there would hear;
 preserve no wallhacks, weapon data from the original definitions and inputs-only
 output. Lot B4 adds host-page `Bots`/`Bot skill` rows, host pause-menu add/remove
 and a kept bot count: network admission uses `evict_bot` (keeps the count, the bot

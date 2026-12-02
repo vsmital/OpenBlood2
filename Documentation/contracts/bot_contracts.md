@@ -27,6 +27,7 @@ is new engine/game code, not a source port. Progress is recorded in the
 | B2 | Generated navigation graph, real-movement edge proofs, route following, roaming | Implemented; tests pass on Windows/MSVC |
 | B3 | Bloodbath brain: sight, aim/fire, weapon choice, fight/chase/item goals, `--bot-skill` | Implemented; tests pass on Windows/MSVC |
 | B4 | Host page bot rows, in-session add/remove, kept bot count, human-only LAN player count | Implemented; server and setup tests pass on Windows/MSVC (graphical client unbuilt there) |
+| B5 | Hearing: enemy noises from the client audio stream turn and send the bot | Implemented; tests pass on Windows/MSVC |
 | — | Team, then CTF goals | Later |
 
 ## B1 headless bot client
@@ -222,7 +223,9 @@ they are tuning kept in `bot_brain.cpp`.
   - The bot replica of the 20 Hz snapshot: player and pickup models, positions,
     `FLAG_VISIBLE`.
   - Item locations come from the snapshot (map knowledge, as a player learns a
-    level). Enemies must be seen.
+    level). Enemies must be seen or heard.
+  - The audio stream a network client plays (sound starts with their emitter
+    and position).
 - **Sight.**
   - Checked at 10 Hz.
   - An enemy is a roster player other than the bot whose object is visible.
@@ -233,6 +236,24 @@ they are tuning kept in `bot_brain.cpp`.
     `ClientCollisionWorld::intersect` ray from the eye to its body center or head.
   - The nearest wins, with a bonus for the current target. The target's velocity
     is measured between sightings.
+- **Hearing (B5).**
+  - A bot starts the same audio stream a network peer starts at its baseline
+    (`begin_audio` on join and rejoin) and drains `take_audio_events` every
+    tick. Each `SoundStart` carries its emitter object and position.
+  - A sound counts only when its emitter is an enemy roster player (teammates
+    skipped in team modes), it is not local, and its loudness at the bot's eye
+    reaches the skill's `hearing` threshold (0.35 easy to 0.08 expert).
+    Loudness mirrors the client mixer: volume times full gain inside the inner
+    radius, silence past the outer one, linear between. Walls do not muffle
+    client audio either, so a bot hears what a human in its place would hear.
+  - The loudest such noise of the tick is remembered (`heard`, `heard_at`). With
+    no enemy in view and at least 35 % health, it becomes the target: the bot
+    turns toward the noise for half a second and chases its position, and sight
+    takes over from there. A new enemy's noise replaces a target unseen for two
+    seconds; the same enemy's noise refreshes the chase (replanned past 256
+    units). Hearing alone never fires.
+  - Counters: `bot_sounds_heard` (ticks with a perceived noise) and
+    `bot_hearings` (targets taken from noise).
 - **Aim and fire.**
   - Aim tracks the chest, leading projectile weapons by the measured velocity
     (projectile speed from the original weapon definitions).
@@ -254,7 +275,9 @@ they are tuning kept in `bot_brain.cpp`.
      along the graph while aiming. Inside it, it strafes, keeps the range,
      closes in with melee, backs off inside a splash band and jumps now and then.
   2. **Chase:** an enemy seen within six seconds. The bot routes to the last
-     seen place and forgets the enemy there.
+     seen place and forgets the enemy there. A chase no route reaches (another
+     region, or off the graph) drops the target at once, so the bot roams or
+     escapes, and noises are ignored for three seconds.
   3. **Item:** the best pickup in the snapshot, valued by need (health, mega
      health, armor, powerups, weapons not known loaded, ammunition) and divided
      by distance. Pickups in another graph component are not considered; each
@@ -282,7 +305,8 @@ they are tuning kept in `bot_brain.cpp`.
   explicit `BotIntent` then drives the bot.
 
 Preserve:
-- client-visible inputs only (no wallhacks: enemies need a ray; no server-object
+- client-visible inputs only (no wallhacks: enemies need a ray or an audible noise
+  from the client audio stream; no server-object
   reads);
 - weapon data from the original definitions;
 - one weapon switch per decision window;
