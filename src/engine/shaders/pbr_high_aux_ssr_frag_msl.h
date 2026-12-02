@@ -340,7 +340,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         if (_546)
         {
             _598 = _337.w;
-        }
+)blood2msl"
+    R"blood2msl(        }
         else
         {
             _598 = 1.0;
@@ -629,7 +630,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
                 _1084 = 1.0;
             }
             _1106 = _665 + (_1075 * ((2.0 * _1084) * (1.0 - _325)));
-            _1107 = fast::clamp((1.0 + ((_1074 * _1084) / precise::max(_1077, 0.0500000007450580596923828125))) + ((fast::clamp(1.0 - ((_1076 * _1084) / precise::max(_1077, 9.9999997473787516355514526367188e-05)), 0.0, 1.0) * 0.5) * (_580.y - _544.y)), 0.25, 2.0);
+)blood2msl"
+    R"blood2msl(            _1107 = fast::clamp((1.0 + ((_1074 * _1084) / precise::max(_1077, 0.0500000007450580596923828125))) + ((fast::clamp(1.0 - ((_1076 * _1084) / precise::max(_1077, 9.9999997473787516355514526367188e-05)), 0.0, 1.0) * 0.5) * (_580.y - _544.y)), 0.25, 2.0);
             _1108 = _882;
         }
         float _1141;

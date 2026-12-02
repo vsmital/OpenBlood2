@@ -72,10 +72,17 @@ GPU, sanitizer, Linux/macOS and human LAN results are not covered.
   - What did not: adding a defaulted member to `ClassInfo` that calls an
     out-of-line function.
   - The exact compiler mechanism is not established.
-- **Metal shader headers (open).** MSVC refuses the long string literals in the
-  generated `src/engine/shaders/pbr_*_frag_msl.h` (C2026), so the graphical
-  `engine` target, the app and the UI tests do not build with this compiler. The
-  server and the headless network targets are unaffected.
+- **Metal shader headers (fixed 2026-12-02).** MSVC refused the long string
+  literals in the generated `src/engine/shaders/pbr_*_frag_msl.h` (C2026), so the
+  graphical `engine` target, the app and the UI tests did not build with this
+  compiler. The generator now splits each MSL text into adjacent pieces of under
+  12,000 bytes with identical bytes ([Metal contract](../../contracts/metal_shader_contracts.md#header-layout-msvc)).
+  All 2,852 targets build; the full suite passes 1,641 of 1,644. The three
+  failures (`world.destination_private` 39,724 versus 39,745 CityHub triangles,
+  `coverage.catalog` exiting 0xc0000409, `train_session.audit` absent blood
+  sounds) fail identically on v0.7.0 built with this fix (plus the registration
+  fix for the first, to reach its check): tests never run under MSVC before, not
+  regressions.
 
 ## Known limits
 

@@ -346,7 +346,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         float3 _642;
         if (_592 > 0.0)
         {
-            float3 _604 = fast::normalize(Light.positionRadius.xyz - in.in_var_TEXCOORD2);
+)blood2msl"
+    R"blood2msl(            float3 _604 = fast::normalize(Light.positionRadius.xyz - in.in_var_TEXCOORD2);
             float3 _640;
             do
             {
@@ -617,7 +618,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         }
         float4 _1088 = (float4(-1.0, -0.0274999998509883880615234375, -0.572000026702880859375, 0.02199999988079071044921875) * Material.material.x) + float4(1.0, 0.0425000004470348358154296875, 1.03999996185302734375, -0.039999999105930328369140625);
         float _1089 = _1088.x;
-        float2 _1099 = (float2(-1.03999996185302734375, 1.03999996185302734375) * ((precise::min(_1089 * _1089, exp2((-9.27999973297119140625) * _572)) * _1089) + _1088.y)) + _1088.zw;
+)blood2msl"
+    R"blood2msl(        float2 _1099 = (float2(-1.03999996185302734375, 1.03999996185302734375) * ((precise::min(_1089 * _1089, exp2((-9.27999973297119140625) * _572)) * _1089) + _1088.y)) + _1088.zw;
         float _1100 = _1099.x;
         float3 _1103 = float3(_1099.y);
         float3 _1133;

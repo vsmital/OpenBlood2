@@ -340,7 +340,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
             float3 _632;
             do
             {
-                float _600 = fast::clamp(dot(_557, _596), 0.0, 1.0);
+)blood2msl"
+    R"blood2msl(                float _600 = fast::clamp(dot(_557, _596), 0.0, 1.0);
                 if (_600 <= 0.0)
                 {
                     _632 = float3(0.0);
@@ -611,7 +612,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         float _1092 = _1091.x;
         float3 _1095 = float3(_1091.y);
         float3 _1125;
-        do
+)blood2msl"
+    R"blood2msl(        do
         {
             if (Material.emission.x <= 0.0)
             {

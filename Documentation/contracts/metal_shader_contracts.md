@@ -75,6 +75,21 @@ cmake -DSHADERCROSS="$PWD/build/shader-tools/_deps/shadercross-build/shadercross
   -P cmake/GenerateWorldShaders.cmake
 ```
 
+### Header layout (MSVC)
+
+MSVC refuses a string literal piece over 16,380 bytes (C2026), and the larger
+PBR MSL sources are 25–33 KB. `cmake/ShaderLiteral.cmake` writes each MSL text as
+adjacent raw string pieces of under 12,000 bytes, cut at line breaks. Adjacent
+literals concatenate to exactly the original bytes, so the arrays and their
+sizes are unchanged on every compiler; whole shaders stay far below MSVC's
+65,535-byte limit for a concatenated literal. Generated headers are written
+with LF line endings on every host (`file(WRITE)` emits CRLF on Windows).
+
+`-DREWRAP_MSL=ON -P cmake/GenerateWorldShaders.cmake` rewrites only this layout
+of the checked-in MSL headers, without SHADERCROSS. On 2026-12-02 it changed the
+12 PBR headers (three pieces each, joined text byte-identical to the previous
+literal) and left the other 25 byte-identical. SPIR-V headers are unchanged.
+
 ## Verification boundary
 
 Headless tests exercise both packaged formats, stages, generated entry names,

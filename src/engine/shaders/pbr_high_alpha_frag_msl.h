@@ -346,7 +346,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         else
         {
             _599 = 0.0;
-        }
+)blood2msl"
+    R"blood2msl(        }
         float3 _603 = Light.lightColor.xyz * _599;
         float3 _649;
         if (_599 > 0.0)
@@ -621,7 +622,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
             _1096 = _868;
         }
         float4 _1098 = (float4(-1.0, -0.0274999998509883880615234375, -0.572000026702880859375, 0.02199999988079071044921875) * Material.material.x) + float4(1.0, 0.0425000004470348358154296875, 1.03999996185302734375, -0.039999999105930328369140625);
-        float _1099 = _1098.x;
+)blood2msl"
+    R"blood2msl(        float _1099 = _1098.x;
         float2 _1109 = (float2(-1.03999996185302734375, 1.03999996185302734375) * ((precise::min(_1099 * _1099, exp2((-9.27999973297119140625) * _579)) * _1099) + _1098.y)) + _1098.zw;
         float _1110 = _1109.x;
         float3 _1113 = float3(_1109.y);

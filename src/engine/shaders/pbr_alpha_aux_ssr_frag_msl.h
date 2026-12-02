@@ -339,7 +339,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
             break;
         }
         float3 _605 = fast::normalize(Frame.frameEye.xyz - in.in_var_TEXCOORD2);
-        float3 _609 = in.in_var_TEXCOORD4 * rsqrt(precise::max(dot(in.in_var_TEXCOORD4, in.in_var_TEXCOORD4), 9.9999999600419720025001879548654e-13));
+)blood2msl"
+    R"blood2msl(        float3 _609 = in.in_var_TEXCOORD4 * rsqrt(precise::max(dot(in.in_var_TEXCOORD4, in.in_var_TEXCOORD4), 9.9999999600419720025001879548654e-13));
         float3 _615;
         if (dot(_609, _605) < 0.0)
         {
@@ -628,7 +629,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
                     float _1159;
                     if (gridLights._m0[_1131].w >= (-1.0))
                     {
-                        _1159 = fast::clamp((dot(-_1143, gridLights._m0[_1128 + 2u].xyz) - gridLights._m0[_1131].w) / (1.0 - gridLights._m0[_1131].w), 0.0, 1.0);
+)blood2msl"
+    R"blood2msl(                        _1159 = fast::clamp((dot(-_1143, gridLights._m0[_1128 + 2u].xyz) - gridLights._m0[_1131].w) / (1.0 - gridLights._m0[_1131].w), 0.0, 1.0);
                     }
                     else
                     {

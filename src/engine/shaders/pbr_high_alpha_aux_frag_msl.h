@@ -343,7 +343,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         {
             _613 = _607;
         }
-        bool _615 = (_340 & 2u) != 0u;
+)blood2msl"
+    R"blood2msl(        bool _615 = (_340 & 2u) != 0u;
         float3 _649;
         if (_615)
         {
@@ -636,7 +637,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
                     {
                         _1163 = 1.0;
                     }
-                    float3 _1166 = gridLights._m0[_1135].xyz * (fast::clamp(1.0 - (_1145 / gridLights._m0[_1132].w), 0.0, 1.0) * _1163);
+)blood2msl"
+    R"blood2msl(                    float3 _1166 = gridLights._m0[_1135].xyz * (fast::clamp(1.0 - (_1145 / gridLights._m0[_1132].w), 0.0, 1.0) * _1163);
                     float _1168 = precise::max(0.0, dot(_613, _1147));
                     float _1169 = dot(_1166, float3(0.2989999949932098388671875, 0.58700001239776611328125, 0.114000000059604644775390625));
                     _1123 = _1122 + (_1169 * (_927 ? _1168 : 1.0));

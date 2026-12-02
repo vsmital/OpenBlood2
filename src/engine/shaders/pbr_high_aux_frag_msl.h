@@ -342,7 +342,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
         float _610;
         if (Light.positionRadius.w > 0.0)
         {
-            _610 = precise::max(0.0, 1.0 - (distance(in.in_var_TEXCOORD2, Light.positionRadius.xyz) / Light.positionRadius.w));
+)blood2msl"
+    R"blood2msl(            _610 = precise::max(0.0, 1.0 - (distance(in.in_var_TEXCOORD2, Light.positionRadius.xyz) / Light.positionRadius.w));
         }
         else
         {
@@ -622,7 +623,8 @@ fragment main0_out main0(main0_in in [[stage_in]], constant type_Light& Light [[
             _1103 = _662 + (_1072 * ((2.0 * _1081) * (1.0 - _322)));
             _1104 = fast::clamp((1.0 + ((_1071 * _1081) / precise::max(_1074, 0.0500000007450580596923828125))) + ((fast::clamp(1.0 - ((_1073 * _1081) / precise::max(_1074, 9.9999997473787516355514526367188e-05)), 0.0, 1.0) * 0.5) * (_577.y - _541.y)), 0.25, 2.0);
             _1105 = _879;
-        }
+)blood2msl"
+    R"blood2msl(        }
         float _1138;
         bool _1139;
         float4 _1107 = (float4(-1.0, -0.0274999998509883880615234375, -0.572000026702880859375, 0.02199999988079071044921875) * Material.material.x) + float4(1.0, 0.0425000004470348358154296875, 1.03999996185302734375, -0.039999999105930328369140625);
