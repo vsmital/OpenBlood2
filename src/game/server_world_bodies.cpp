@@ -76,6 +76,11 @@ namespace OpenBlood2
                 if (!rider || rider->life != Life::Alive || rider == &body || rider->handle == ignore ||
                     !(rider->state.m_Flags & FLAG_SOLID) || (rider->state.m_Flags & FLAG_DONTFOLLOWSTANDING))
                     continue;
+                // Only a body inside the rider's support sweep can be its ground
+                // object. This box encloses that sweep (head skin, 0.02 down).
+                const auto center = object_bounds_center(*rider);
+                if (sweep_object_disjoint(body, center, {center.x, center.y - .03f, center.z}, rider->dimensions))
+                    continue;
                 MovementState support;
                 if (!GetMovementState(rider->handle, support) || !support.standing ||
                     support.ground_object != body.handle)

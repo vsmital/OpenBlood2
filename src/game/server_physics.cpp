@@ -62,8 +62,9 @@ namespace OpenBlood2
         {
             const auto* other = objects_.get(id);
             if (!other || other->life != Life::Alive || other->attachment || other->handle == ignore ||
-                other->handle == ignore_extra || !(other->state.m_Flags & FLAG_SOLID))
-                continue;
+                other->handle == ignore_extra || !(other->state.m_Flags & FLAG_SOLID) ||
+                sweep_object_disjoint(*other, from, to, dims))
+                continue; // A disjoint object is an exact Miss with no departure.
             if (const auto* eye = dynamic_cast<const SeeingEye*>(other->game.get());
                 eye && !eye->dropped && eye->m_hFiredFrom == ignore)
                 continue; // Let the owner move while its freshly thrown eye exits the body.

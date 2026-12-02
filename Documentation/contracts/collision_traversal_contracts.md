@@ -101,3 +101,20 @@ first interactive frame. Fixed 1/60 diagnostic stepping had not exposed it.
 explicit zero-sweep rejection and subsequent settling; `demo.worlds` includes a
 1e-7-second initial update. This is a float integration adaptation, not a claim
 about the original engine's timing.
+
+## Object bounds rejection
+
+`sweep_object` first asks `sweep_object_disjoint`: when every operand is valid
+(the `physics_vector` domain, non-negative extents, a finite displaced shape
+frame) and the swept box's bounds padded by one unit miss the object's collision
+bounds (`ContainerShape` min/max displaced by position − origin, or the box
+center ± dimensions), the result is a Miss with a cleared hit and no departure.
+Any invalid or borderline operand falls through to the exact query, which still
+reports Invalid. `sweep_scene` applies the same test before its per-object
+filters. `plan_world_body` skips a candidate rider whose support sweep (its
+bounds center ± dimensions, 0.03 down) cannot reach the moving body, since only
+a body inside that sweep can be its `ground_object`. Results, order, ties and
+contact dispatch are unchanged; see the
+[server step report](../implementation/reports/server_step_cost.md).
+`physics_vector` tests only `abs(component) <= 1e7f`, which is already false for
+NaN and infinities (no `/fp:fast` or `-ffast-math` anywhere in the build).

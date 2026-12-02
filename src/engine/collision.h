@@ -114,8 +114,10 @@ namespace OpenBlood2
     DRotation inverse_rotation(DRotation);
     inline bool physics_vector(DVector v)
     {
-        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::abs(v.x) <= 1e7f &&
-               std::abs(v.y) <= 1e7f && std::abs(v.z) <= 1e7f;
+        // Finite and inside the 1e7 domain. Every comparison with NaN is false and
+        // infinities exceed the bound, so the ordered comparisons alone decide it
+        // (MSVC lowers std::isfinite to a library call on every physics query).
+        return std::abs(v.x) <= 1e7f && std::abs(v.y) <= 1e7f && std::abs(v.z) <= 1e7f;
     }
     CollisionQuery sweep_box(DVector from, DVector to, DVector half, DVector center, DVector other_half,
                              CollisionHit& hit, double allowed_penetration = 0);
