@@ -113,6 +113,16 @@ namespace OpenBlood2
         {
             return std::make_unique<T>();
         }
+        // Deliberately not constexpr. With MSVC 19.44 (C++20, Debug and
+        // RelWithDebInfo) some ClassInfo records whose property list comes from an
+        // immediately invoked lambda were left zero-initialized after static
+        // initialization, so registration failed ("Cannot bind original server
+        // objects"). Returning every such list through this call keeps those
+        // initializers dynamic.
+        std::vector<PropertySpec> runtime_properties(std::vector<PropertySpec> properties)
+        {
+            return properties;
+        }
         // Save support (save_load_contracts lot 4). AlwaysLoad is the original CF_ALWAYSLOAD
         // (inherited): the registered game classes of the original list and the engine
         // built-ins, rebuilt from the DAT on a restore. NotSaved: the original never marks the
@@ -159,7 +169,7 @@ namespace OpenBlood2
                                     {
                                         auto p = sky_model.properties;
                                         p.push_back({"SkyObjectName", std::string{}, true, 98});
-                                        return p;
+                                        return runtime_properties(std::move(p));
                                     }(),
                                     SaveSupport::AlwaysLoad};
         const ClassInfo builtin_model{
@@ -408,7 +418,7 @@ namespace OpenBlood2
                                              {"MinWaitTime", 60.0f},        {"MaxWaitTime", 60.0f}};
                                          for (unsigned i = 1; i <= 10; ++i)
                                              p.push_back({"SoundFile" + std::to_string(i), std::string{}});
-                                         return p;
+                                         return runtime_properties(std::move(p));
                                      }(),
                                      SaveSupport::Original,
                                      1};
@@ -427,7 +437,7 @@ namespace OpenBlood2
                          {"Sound", "WhoPlaysSound", "StartSoundTriggerTarget", "StartSoundTriggerMsg"})
                         p.push_back({name + n, std::string{}});
                 }
-                return p;
+                return runtime_properties(std::move(p));
             }(),
             SaveSupport::Original,
             1};
@@ -563,7 +573,7 @@ namespace OpenBlood2
                 properties.push_back({"TriggerDestroyOnly", false});
                 properties.push_back({"SpawnObject", std::string{}, true, MAX_GP_STRING_LEN});
                 properties.push_back({"SpawnObjectVel", DVector{}});
-                return properties;
+                return runtime_properties(std::move(properties));
             }(), SaveSupport::AlwaysLoad};
         const ClassInfo client_light{"ClientLightFX",
                                      &client_sfx,
@@ -595,7 +605,7 @@ namespace OpenBlood2
                                          for (auto name : {"CastShadowsFlag", "SolidLightFlag", "OnlyLightWorldFlag",
                                                            "DontLightBackfacingFlag", "FogLightFlag"})
                                              p.push_back({name, false});
-                                         return p;
+                                         return runtime_properties(std::move(p));
                                      }(),
                                      SaveSupport::Original,
                                      1};
@@ -714,7 +724,7 @@ namespace OpenBlood2
                     p.push_back({name, 0.0f, false});
                 for (int i = 1; i <= 5; ++i)
                     p.push_back({"AIWeapon" + std::to_string(i), std::string{}, false, 31});
-                return p;
+                return runtime_properties(std::move(p));
             }()};
         const ClassInfo warp_gate_sfx{
             "CClientWarpGateSFX",
@@ -769,7 +779,7 @@ namespace OpenBlood2
                         p.push_back(std::move(entry));
                     }
                 }
-                return p;
+                return runtime_properties(std::move(p));
             }(),
             SaveSupport::Original,
             1};
@@ -1390,7 +1400,7 @@ namespace OpenBlood2
                     properties.push_back({"MessageName" + n, std::string{}, true, MAX_GP_STRING_LEN});
                     properties.push_back({i == 1 ? "MessageDelay" : "MessageDelay" + n, 0.0f});
                 }
-                return properties;
+                return runtime_properties(std::move(properties));
             }(),
             SaveSupport::Original,
             1};
@@ -1432,7 +1442,7 @@ namespace OpenBlood2
                 for (unsigned i = 0; i < 8; ++i)
                     p.push_back({std::string("WaveFile") + (i ? std::to_string(i + 1) : ""),
                                  std::string(i ? "" : "default.wav"), true, 199});
-                return p;
+                return runtime_properties(std::move(p));
             }(),
             SaveSupport::Original,
             1};
@@ -1446,7 +1456,7 @@ namespace OpenBlood2
                                            for (unsigned i = 1; i <= 10; ++i)
                                                properties.push_back(
                                                    {"OffMessageName" + std::to_string(i), std::string{}});
-                                           return properties;
+                                           return runtime_properties(std::move(properties));
                                        }(),
                                        SaveSupport::Original,
                                        1};
@@ -1521,7 +1531,7 @@ namespace OpenBlood2
                                                for (auto name : {"Stone", "Metal", "Wood", "Energy", "Glass", "Terrain",
                                                                  "Plastic", "Flesh", "Liquid", "Exploding", "Custom"})
                                                    p.push_back({name, false});
-                                               return p;
+                                               return runtime_properties(std::move(p));
                                            }(),
                                            SaveSupport::Original,
                                            1};
@@ -1567,7 +1577,7 @@ namespace OpenBlood2
                 for (auto name : {"Stone", "Metal", "Wood", "Energy", "Glass", "Terrain", "Plastic", "Flesh", "Liquid",
                                   "Exploding", "Custom"})
                     p.push_back({name, false});
-                return p;
+                return runtime_properties(std::move(p));
             }(),
             SaveSupport::Original,
             1};
@@ -1589,7 +1599,7 @@ namespace OpenBlood2
                                                    p.push_back({std::string(axis) + suffix, 0.0f});
                                                p.push_back({std::string(axis) + "RotateForward", true});
                                            }
-                                           return p;
+                                           return runtime_properties(std::move(p));
                                        }(),
                                        SaveSupport::Original,
                                        1};
@@ -1600,7 +1610,7 @@ namespace OpenBlood2
                                        {
                                            auto p = rotating_brush.properties;
                                            std::erase_if(p, [](const auto& prop) { return prop.name == "AllowMarks"; });
-                                           return p;
+                                           return runtime_properties(std::move(p));
                                        }(),
                                        SaveSupport::Original,
                                        1};
@@ -1620,7 +1630,7 @@ namespace OpenBlood2
                                          p.push_back({"Gravity", false});
                                          p.push_back({"InitialVelocity", DVector{}});
                                          p.push_back({"GravityMultiplier", 1.0f});
-                                         return p;
+                                         return runtime_properties(std::move(p));
                                      }(),
                                      SaveSupport::Original,
                                      1};
@@ -1688,7 +1698,7 @@ namespace OpenBlood2
                                       p.push_back({"XScaleMax", 25.0f});
                                       p.push_back({"YScaleMin", 15.0f});
                                       p.push_back({"YScaleMax", 25.0f});
-                                      return p;
+                                      return runtime_properties(std::move(p));
                                   }(),
                                   SaveSupport::Original,
                                   1};
