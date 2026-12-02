@@ -318,14 +318,22 @@ namespace OpenBlood2
                            {},
                            i,
                            model.surfaces[polygon.surface].texture_flags};
-                auto normal =
-                    cross(vector_subtract(t.points[1], t.points[0]), vector_subtract(t.points[2], t.points[0]));
-                if (vector_dot(normal, normal) < 1e-12f)
+                // Exact float products in double: the area test and winding must not
+                // depend on FMA contraction. In float, CityHub kept 39,745 triangles
+                // with clang's default arm64 contraction of `a*b - c*d` and 39,724
+                // with MSVC/GCC x86-64; the exact edge cross product keeps 39,735.
+                const auto a = vector_subtract(t.points[1], t.points[0]);
+                const auto b = vector_subtract(t.points[2], t.points[0]);
+                const double nx = double(a.y) * b.z - double(a.z) * b.y;
+                const double ny = double(a.z) * b.x - double(a.x) * b.z;
+                const double nz = double(a.x) * b.y - double(a.y) * b.x;
+                if (nx * nx + ny * ny + nz * nz < 1e-12)
                     continue;
                 // Wind toward the polygon's plane normal (its empty side) when it has one.
                 // Retail DAT already does; the two-sided SAT is unaffected by the order.
                 const auto plane = model.surfaces[polygon.surface].plane;
-                if (plane < model.planes.size() && vector_dot(normal, model.planes[plane].normal) < 0)
+                if (plane < model.planes.size() &&
+                    precise_dot({float(nx), float(ny), float(nz)}, model.planes[plane].normal) < 0)
                     std::swap(t.points[1], t.points[2]);
                 t.min = minv(t.points[0], minv(t.points[1], t.points[2]));
                 t.max = maxv(t.points[0], maxv(t.points[1], t.points[2]));

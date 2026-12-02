@@ -93,7 +93,10 @@ normals, skin/texture decoding and final model rendering remain open.
 polygons of the **primary** DAT world model. It retains source polygon indices.
 `SURF_SOLID` bit 0 is used; the 115 additional models in SubwayA are not silently
 placed using unverified transforms. The input is convex BSP polygons from the
-reader, not arbitrary concave editor meshes. Degenerate triangles are excluded.
+reader, not arbitrary concave editor meshes. Degenerate triangles are excluded:
+the area and winding tests compute the cross product of the float edges in
+`double`, so FMA contraction cannot change the triangle set across compilers
+([MSVC portability](../implementation/reports/msvc_test_portability.md)).
 The index is capped at 2 million triangles and rejects invalid references and
 coordinates. A failed build clears the index.
 

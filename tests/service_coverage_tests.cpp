@@ -27,12 +27,15 @@ namespace
     {
         // Deliberately narrow source-format guard, not a C++ parser. A declaration
         // syntax change must update this guard, never silently omit a service.
-        // Parameters may use an empty braced default (PublishObjectParticles).
-        const auto header = read(root / "src/game/legacy/server_de.h");
+        // Parameters may use an empty braced default (PublishObjectParticles); it is
+        // replaced by a brace-free token first. Matching it inside the repeated
+        // group made MSVC's recursive matcher throw regex_error(error_stack) on
+        // long declarations, which aborted the test (0xc0000409).
+        const auto header = std::regex_replace(read(root / "src/game/legacy/server_de.h"), std::regex(R"(\{\s*\})"),
+                                               "EMPTY_BRACES");
         CHECK(!header.empty());
         std::set<std::string> declared, listed, traced;
-        for (const auto& pattern :
-             {R"(virtual\s+[^;{}]*?\b(\w+)\s*\((?:[^;{}]|\{\s*\})*?\)\s*=\s*0;)", R"(\(\*(\w+)\))"})
+        for (const auto& pattern : {R"(virtual\s+[^;{}]*?\b(\w+)\s*\([^;{}]*?\)\s*=\s*0;)", R"(\(\*(\w+)\))"})
         {
             std::regex expression(pattern);
             for (std::sregex_iterator i(header.begin(), header.end(), expression), end; i != end; ++i)

@@ -4,6 +4,13 @@
 #include <cmath>
 namespace OpenBlood2
 {
+    namespace
+    {
+        // A named concept, not `if constexpr (requires { fx.model_path; })`: MSVC 19.44
+        // can skip such branches in generic lambdas (see the train-session audit).
+        template <class T>
+        concept HasModelPath = requires(const T& t) { t.model_path; };
+    }
     void append_runtime_effects(const OriginalEffects& runtime, const ClientWorld& world, ClientEffectsFrame& frame)
     {
         auto sprite = [&](EffectKind kind, std::uint64_t id, std::shared_ptr<const Sprite> asset, SpriteTrack track,
@@ -186,7 +193,7 @@ namespace OpenBlood2
         {
             frame.models.push_back(
                 {{kind, id}, fx.model, fx.animation, fx.skin_path, {}, pose, scale, alpha, visible, require_skin});
-            if constexpr (requires { fx.model_path; })
+            if constexpr (HasModelPath<std::remove_cvref_t<decltype(fx)>>)
                 frame.models.back().label = fx.model_path;
             return frame.models.back();
         };

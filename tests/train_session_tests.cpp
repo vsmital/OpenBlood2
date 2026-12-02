@@ -111,27 +111,41 @@ namespace
     {
         std::set<std::uint64_t> absent_blood_sounds;
     };
+    // Named type concepts, not `if constexpr (requires { local.member; })`: MSVC 19.44
+    // skipped those branches inside this generic lambda (while the same expression
+    // evaluated true on its own), silently dropping the sound/failure checks.
+    template <class T>
+    concept HasFailed = requires(const T& t) { t.failed; };
+    template <class T>
+    concept HasUpdateError = requires(const T& t) { t.update_error; };
+    template <class T>
+    concept HasSplatError = requires(const T& t) { t.splat_error; };
+    template <class T>
+    concept HasSoundError = requires(const T& t) { t.sound_error; };
+    template <class T>
+    concept HasSoundResource = requires(const T& t) { t.sound_resource; };
     bool check_effects(const GameSession& g, RouteAudit& audit, const char* phase, std::string& error)
     {
         std::size_t reports = 0;
-        auto check = [&](const auto& effects)
+        auto check = [&]<class Effects>(const Effects& effects)
         {
-            if constexpr (requires { effects.failed; })
+            if constexpr (HasFailed<Effects>)
                 CHECK(effects.failed == 0);
-            if constexpr (requires { effects.update_error; })
+            if constexpr (HasUpdateError<Effects>)
             {
                 error = effects.update_error;
                 CHECK(error.empty());
             }
-            for (const auto& report : effects.reports)
+            using Report = typename decltype(Effects::reports)::value_type;
+            for (const Report& report : effects.reports)
             {
                 ++reports;
                 error = report.error;
-                if constexpr (requires { report.splat_error; })
+                if constexpr (HasSplatError<Report>)
                     error += report.splat_error;
-                if constexpr (requires { report.sound_error; })
+                if constexpr (HasSoundError<Report>)
                 {
-                    if constexpr (requires { report.sound_resource; })
+                    if constexpr (HasSoundResource<Report>)
                     {
                         // Original GetRandom(0,NRES(5)) requests this absent retail
                         // file. Preserve refusal, never count it as decoded audio.
