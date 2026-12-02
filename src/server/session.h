@@ -13,6 +13,7 @@
 #include "net/player_events.h"
 #include "net/weapon_frames.h"
 #include "net/world_snapshot.h"
+#include "server/bot_brain.h"
 #include "server/clock.h"
 #include <deque>
 #include <future>
@@ -188,6 +189,11 @@ namespace OpenBlood2
         // Hearing (B5): enemy sounds a bot perceived, and goals it took from them.
         std::uint64_t bot_sounds_heard = 0, bot_hearings = 0;
         std::uint64_t bot_chases_dropped = 0; // Chases whose goal no route reached.
+        bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
+        const BotSkillTable& bot_skills() const
+        {
+            return bot_skills_;
+        }
         // Diagnostic wall time: the bot pump and the simulation step of every tick.
         double bot_seconds = 0, step_seconds = 0, bot_think_seconds = 0, player_seconds = 0;
         // Dead bots request USE after this many ticks, then once per second.
@@ -308,6 +314,7 @@ namespace OpenBlood2
         std::uint64_t ticks_ = 0, total_ticks_ = 0;
         unsigned mode_ = 0;
         MultiplayerRules rules_;
+        BotSkillTable bot_skills_ = default_bot_skills(); // Defaults or bot_skills.cfg.
         std::vector<std::string> rotation_;
         std::size_t map_index_ = 0;
         std::optional<std::uint64_t> ending_tick_;

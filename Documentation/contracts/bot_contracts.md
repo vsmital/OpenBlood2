@@ -290,10 +290,26 @@ they are tuning kept in `bot_brain.cpp`.
      otherwise the B2 random node.
   - Route following moves relative to the aimed view when the bot is fighting.
 - **Skill.** `--bot-skill 1..5` (default 3) is a `MultiplayerRules` option
-  shared by the dedicated server and the app's `--host`. Each level scales
-  reaction (0.85 to 0.2 s), aim noise (0.11 to 0.018 rad), turn rate (3.5 to
-  12 rad/s), fire cone, vision (2,000 to 5,000 units) and awareness (item
-  wanting, jumps, projectile lead).
+  accepted by the dedicated server, the app CLI and the host page. One level applies
+  to every bot of a server.
+
+  | Level | Reaction | Aim error | Turn rate | Fire cone | Vision | Awareness | Hearing |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 1 easy | 1.3 s | 0.2 rad | 2.5 rad/s | 0.015 rad | 1,500 | 0.2 | 0.45 |
+  | 2 fair | 0.85 s | 0.12 | 4 | 0.025 | 2,200 | 0.4 | 0.32 |
+  | 3 normal | 0.5 s | 0.065 | 6 | 0.035 | 3,000 | 0.65 | 0.22 |
+  | 4 hard | 0.3 s | 0.032 | 9 | 0.05 | 4,000 | 0.85 | 0.14 |
+  | 5 expert | 0.2 s | 0.018 | 12 | 0.06 | 5,000 | 1 | 0.08 |
+
+  Easy, fair and normal were softened on 2026-12-02 after manual play.
+- **Tuning file.** A server session reads the optional `bot_skills.cfg` in the
+  user directory at start (`config/bot_skills.example.cfg` lists every key and
+  the built-in values). Lines are `level.field=value`; missing keys keep the
+  built-in value; fields are bounded (reaction 0.05–5 s, aim error 0–0.6 rad,
+  turn rate 0.5–30 rad/s, fire cone 0–0.5 rad, vision 200–10,000, awareness and
+  hearing 0–1). Any invalid line, duplicate or a file over 16 KiB keeps the whole
+  built-in table and adds the warning "Bot skills unchanged: …". `bot_skills()`
+  and `bot_skills_file` expose the table in use.
 - **Draws.** All draws (strafe, aim noise, jumps, roaming) come from the per-bot
   `std::minstd_rand`.
 - **API and counters.**

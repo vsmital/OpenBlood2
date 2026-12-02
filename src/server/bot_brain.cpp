@@ -3,21 +3,138 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
+#include <fstream>
 #include <cmath>
 #include <string>
 
 namespace OpenBlood2
 {
-    BotSkill bot_skill(unsigned level)
+    const BotSkillTable& default_bot_skills()
     {
-        static constexpr std::array<BotSkill, 5> table{{
-            {.85f, .11f, 3.5f, .02f, 2000, .3f, .35f},
-            {.6f, .075f, 5.f, .03f, 2600, .5f, .28f},
-            {.42f, .05f, 7.f, .04f, 3200, .7f, .2f},
+        // Reaction s, aim error rad, turn rad/s, fire cone rad, vision, awareness, hearing.
+        // Retuned 2026-12-02 after manual play: easy and fair were too sharp. Easy
+        // now reacts in about 1.3 s with about 11 degrees of aim noise, turns
+        // slowly and sees and hears less; hard and expert are unchanged.
+        static constexpr BotSkillTable table{{
+            {1.3f, .2f, 2.5f, .015f, 1500, .2f, .45f},
+            {.85f, .12f, 4.f, .025f, 2200, .4f, .32f},
+            {.5f, .065f, 6.f, .035f, 3000, .65f, .22f},
             {.3f, .032f, 9.f, .05f, 4000, .85f, .14f},
             {.2f, .018f, 12.f, .06f, 5000, 1.f, .08f},
         }};
+        return table;
+    }
+    BotSkill bot_skill(unsigned level, const BotSkillTable& table)
+    {
         return table[std::clamp(level, 1u, 5u) - 1];
+    }
+    BotSkill bot_skill(unsigned level)
+    {
+        return bot_skill(level, default_bot_skills());
+    }
+    namespace
+    {
+        struct SkillField
+        {
+            std::string_view name;
+            float BotSkill::*member;
+            float low, high;
+        };
+        constexpr std::array<SkillField, 7> skill_fields{{
+            {"reaction", &BotSkill::reaction, .05f, 5},
+            {"aim_error", &BotSkill::aim_error, 0, .6f},
+            {"turn_rate", &BotSkill::turn_rate, .5f, 30},
+            {"fire_cone", &BotSkill::fire_cone, 0, .5f},
+            {"vision", &BotSkill::vision, 200, 10000},
+            {"awareness", &BotSkill::awareness, 0, 1},
+            {"hearing", &BotSkill::hearing, 0, 1},
+        }};
+        std::string_view trim(std::string_view text)
+        {
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
+                text.remove_prefix(1);
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+                text.remove_suffix(1);
+            return text;
+        }
+    } // namespace
+    bool valid_bot_skill(const BotSkill& skill)
+    {
+        return std::all_of(skill_fields.begin(), skill_fields.end(), [&](const SkillField& field)
+                           {
+                               const float value = skill.*field.member;
+                               return std::isfinite(value) && value >= field.low && value <= field.high;
+                           });
+    }
+    bool load_bot_skills(const std::filesystem::path& path, BotSkillTable& table, bool& found, std::string& error)
+    {
+        error.clear();
+        found = false;
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec))
+        {
+            if (ec)
+                error = "Cannot inspect bot skills: " + ec.message();
+            return !ec;
+        }
+        found = true;
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || size > 16 * 1024)
+        {
+            error = "Cannot read bot skills (16 KiB limit)";
+            return false;
+        }
+        std::ifstream input(path, std::ios::binary);
+        if (!input)
+        {
+            error = "Cannot open bot skills";
+            return false;
+        }
+        auto next = table;
+        std::array<std::array<bool, skill_fields.size()>, 5> seen{};
+        std::string line;
+        unsigned number = 0;
+        while (std::getline(input, line))
+        {
+            ++number;
+            const auto entry = trim(line);
+            if (entry.empty() || entry.front() == '#')
+                continue;
+            const auto fail = [&](const char* why)
+            {
+                error = "bot_skills.cfg line " + std::to_string(number) + ": " + why;
+                return false;
+            };
+            const auto equals = entry.find('='), dot = entry.find('.');
+            if (equals == entry.npos || dot == entry.npos || dot > equals || dot != 1 || entry[0] < '1' ||
+                entry[0] > '5')
+                return fail("expected level.field=value with level 1..5");
+            const auto level = std::size_t(entry[0] - '1');
+            const auto name = trim(entry.substr(2, equals - 2));
+            const auto text = trim(entry.substr(equals + 1));
+            const auto field = std::find_if(skill_fields.begin(), skill_fields.end(),
+                                            [&](const SkillField& f) { return f.name == name; });
+            if (field == skill_fields.end())
+                return fail("unknown field");
+            const auto index = std::size_t(field - skill_fields.begin());
+            if (seen[level][index])
+                return fail("duplicate key");
+            seen[level][index] = true;
+            float value = 0;
+            const auto [end, parsed] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (parsed != std::errc{} || end != text.data() + text.size() || !std::isfinite(value) ||
+                value < field->low || value > field->high)
+                return fail("value missing or out of bounds");
+            next[level].*field->member = value;
+        }
+        if (input.bad())
+        {
+            error = "Cannot read bot skills";
+            return false;
+        }
+        table = next;
+        return true;
     }
 
     const BotWeapon* bot_weapon(DBYTE type)

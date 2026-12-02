@@ -1,6 +1,9 @@
 #pragma once
 #include "game/legacy/basedefs_de.h"
+#include <array>
 #include <cstdint>
+#include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace OpenBlood2
@@ -16,9 +19,24 @@ namespace OpenBlood2
         float vision = 0;      // Units a bot can see an enemy at.
         float awareness = 0;   // 0..1: how readily items are wanted and jumps used.
         float hearing = 1;     // Quietest attenuated loudness (0..1) a bot reacts to.
+        bool operator==(const BotSkill&) const = default;
     };
-    // Levels 1 (easy) to 5 (hard); others clamp.
+    // Levels 1 (easy) to 5 (expert), in order.
+    using BotSkillTable = std::array<BotSkill, 5>;
+    const BotSkillTable& default_bot_skills();
+    // Levels 1 (easy) to 5 (hard); others clamp. The one-argument form uses the defaults.
     BotSkill bot_skill(unsigned level);
+    BotSkill bot_skill(unsigned level, const BotSkillTable&);
+    // Every field inside its bounds (see load_bot_skills).
+    bool valid_bot_skill(const BotSkill&);
+    // Optional tuning file (user directory `bot_skills.cfg`): `#` comments and
+    // `level.field=value` lines, for example `1.reaction=1.5`, where field is one of
+    // reaction (0.05..5 s), aim_error (0..0.6 rad), turn_rate (0.5..30 rad/s),
+    // fire_cone (0..0.5 rad), vision (200..10000 units), awareness (0..1) and
+    // hearing (0..1). Missing keys keep `table`'s values. All or nothing: an unknown
+    // key, a duplicate, a value out of bounds or a file over 16 KiB leaves `table`
+    // unchanged and fails. An absent file is not an error (`found` false).
+    bool load_bot_skills(const std::filesystem::path&, BotSkillTable& table, bool& found, std::string& error);
 
     // How a bot uses one player weapon. Hitscan weapons aim straight at the body;
     // projectile ones lead the target by `speed`. Ranges are the preferred band.

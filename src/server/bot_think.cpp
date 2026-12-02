@@ -63,7 +63,7 @@ namespace OpenBlood2
         if (ticks_ < mind.next_sight)
             return;
         mind.next_sight = ticks_ + 6; // 10 Hz sight checks.
-        const auto skill = bot_skill(rules_.bot_skill);
+        const auto skill = bot_skill(rules_.bot_skill, bot_skills_);
         const auto& body = bot.movement.movement().body;
         const auto self = bot.movement.setup().owner.object;
         const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
@@ -132,7 +132,7 @@ namespace OpenBlood2
         if (!bot.movement.ready())
             return;
         auto& mind = bot.mind;
-        const auto skill = bot_skill(rules_.bot_skill);
+        const auto skill = bot_skill(rules_.bot_skill, bot_skills_);
         const auto& setup = bot.movement.setup();
         auto ear = bot.movement.movement().body.position;
         ear.y += setup.eye_level;
@@ -223,7 +223,7 @@ namespace OpenBlood2
         mind.aiming = false;
         primary = alternate = false;
         sense_bot(bot);
-        const auto skill = bot_skill(rules_.bot_skill);
+        const auto skill = bot_skill(rules_.bot_skill, bot_skills_);
         const auto& body = bot.movement.movement().body;
         auto eye = body.position;
         eye.y += bot.movement.setup().eye_level;

@@ -1,4 +1,5 @@
 #include "server/session.h"
+#include "engine/user_directory.h"
 #include "game/client_replication.h"
 #include "server/bots.h"
 #include "game/game_settings.h"
@@ -53,6 +54,17 @@ namespace OpenBlood2
                 error = "Invalid multiplayer rotation map: " + map;
                 return false;
             }
+        // Optional bot tuning from the user directory; a bad file keeps the defaults
+        // (bot skill is tuning, never a reason to refuse a match) and is reported.
+        bot_skills_ = default_bot_skills();
+        bot_skills_file = false;
+        if (std::filesystem::path user; user_directory(user, error))
+        {
+            std::string skills_error;
+            if (!load_bot_skills(user / "bot_skills.cfg", bot_skills_, bot_skills_file, skills_error))
+                warnings_.push_back("Bot skills unchanged: " + skills_error);
+        }
+        error.clear();
         if (!game_.initialize())
         {
             error = "Cannot bind original server objects";            return false;

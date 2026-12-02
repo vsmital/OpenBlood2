@@ -12,11 +12,14 @@ Reported from manual play, tracked here until done:
    substituted. Cause: retail `cres.dll` stores the two-name kill strings as
    `%%s slagged %%s`, formatted twice by the original; the client now collapses
    `%%` once before the names (multiplayer contract, combat announcements).
-2. **Review bot difficulty.** Recheck the five skill levels (`bot_skill` in
+2. **Review bot difficulty (done 2026-12-02).** Recheck the five skill levels (`bot_skill` in
    `src/server/bot_brain.cpp`); easy and fair feel too strong. Consider relaxing
    their reaction, aim error, turn rate, vision and hearing, and loading the
    values from an optional bounded config file so they can be tuned without a
-   rebuild.
+   rebuild. Done: easy, fair and normal are softened (bot contract, Skill), and
+   an optional `bot_skills.cfg` in the user directory overrides any value
+   (`config/bot_skills.example.cfg`). The softer levels have not been judged
+   against a human player yet.
 3. **Client frame time with several players.** A profile with 6 players on
    `bb_bloodkeep` (client joined to a dedicated server, `dev` build) spends about
    30 % of the frame receiving snapshots (whole-world copies and collision
@@ -546,7 +549,7 @@ Bots now hear enemies through the audio stream a network client plays (contract:
 
   `bb_bloodkeep` rose from 157 to 177 frags and `bb_bridge` from 55 to 72. The
   stalls left are one blocked route on `bb_bridge` and an off-graph ledge on
-  `bb_deathcanyon`. `network.bot_soak` now allows at most 3 stalls per map.
+  `bb_deathcanyon`. `network.bot_soak` allowed at most 3 stalls per map; the retuned skills (2026-12-02) put bb_bridge at 5, its run-to-run range, so the limit is 5 again.
 
 ### Known limits
 

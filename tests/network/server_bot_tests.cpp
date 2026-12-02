@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -61,7 +62,7 @@ namespace
         return session.bot_names();
     }
     // Headless: B3 tables and angle helpers.
-    bool brain()
+    bool brain(const char* example)
     {
         std::string error;
         // Harder skills react faster, aim tighter, turn faster and see further.
@@ -72,6 +73,52 @@ namespace
                   b.vision > a.vision && b.awareness > a.awareness);
         }
         CHECK(bot_skill(0).reaction == bot_skill(1).reaction && bot_skill(9).reaction == bot_skill(5).reaction);
+        for (const auto& skill : default_bot_skills())
+            CHECK(valid_bot_skill(skill));
+        // Optional bot_skills.cfg: overrides by level.field, all or nothing.
+        {
+            std::filesystem::path dir;
+            CHECK(user_directory(dir, error));
+            const auto path = dir / "bot_skills_test.cfg";
+            const auto write = [&](std::string_view text)
+            {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                out << text;
+                return out.good();
+            };
+            auto table = default_bot_skills();
+            bool found = true;
+            std::filesystem::remove(path);
+            CHECK(load_bot_skills(path, table, found, error) && !found && table == default_bot_skills());
+            CHECK(write("# Gentler easy bots\n1.reaction = 2.5\r\n1.aim_error=0.4\n\n5.vision=8000\n"));
+            CHECK(load_bot_skills(path, table, found, error) && found);
+            CHECK(table[0].reaction == 2.5f && table[0].aim_error == .4f && table[4].vision == 8000 &&
+                  table[0].turn_rate == default_bot_skills()[0].turn_rate);
+            CHECK(bot_skill(1, table).reaction == 2.5f && bot_skill(1).reaction == default_bot_skills()[0].reaction);
+            const auto refused = [&](std::string_view text)
+            {
+                auto before = table;
+                return write(text) && !load_bot_skills(path, before, found, error) && before == table &&
+                       !error.empty();
+            };
+            CHECK(refused("1.speed=3\n"));                  // Unknown field.
+            CHECK(refused("6.reaction=1\n"));               // No such level.
+            CHECK(refused("1.reaction=1\n1.reaction=2\n")); // Duplicate.
+            CHECK(refused("1.reaction=9\n"));               // Out of bounds.
+            CHECK(refused("1.hearing=nan\n"));              // Not a number in range.
+            CHECK(refused("1.reaction=0.5x\n"));            // Trailing text.
+            CHECK(refused("1reaction=1\n"));                // Malformed key.
+            CHECK(refused(std::string(17 * 1024, '#')));    // Over 16 KiB.
+            std::filesystem::remove(path);
+            // The shipped example lists exactly the built-in values.
+            if (example)
+            {
+                auto loaded = default_bot_skills();
+                for (auto& skill : loaded)
+                    skill = {};
+                CHECK(load_bot_skills(example, loaded, found, error) && found && loaded == default_bot_skills());
+            }
+        }
         // Weapons: original projectile data, preference and the splash band.
         const auto* beretta = bot_weapon(WEAP_BERETTA);
         const auto* ray = bot_weapon(WEAP_DEATHRAY);
@@ -845,7 +892,7 @@ namespace
         {
             ClientWorldFrame items;
             CHECK(capture_client_objects(const_cast<GameSession&>(session.game()), items, error, true));
-            unsigned known = 0, shown = 0, named = 0;
+            unsigned known = 0, shown = 0, named = 0, unrouted = 0;
             for (const auto& object : items.objects)
             {
                 named += !object.filename.empty();
@@ -853,10 +900,21 @@ namespace
                 {
                     ++known;
                     shown += (object.flags & FLAG_VISIBLE) != 0;
+                    auto lifted = object.pose.position;
+                    lifted.y += session.bot_navigation().agent().half.y;
+                    if (session.bot_navigation().nearest(lifted) == UINT32_MAX &&
+                        session.bot_navigation().nearest(object.pose.position) == UINT32_MAX)
+                    {
+                        ++unrouted;
+                        if (unrouted <= 3)
+                            std::cout << "  no node near pickup " << object.filename << " at " << object.pose.position.x
+                                      << ',' << object.pose.position.y << ',' << object.pose.position.z << '\n';
+                    }
                 }
             }
-            std::cout << "items: " << known << " pickups (" << shown << " shown), " << named << " of "
-                      << items.objects.size() << " objects named\n";
+            std::cout << "items: " << known << " pickups (" << shown << " shown, " << unrouted
+                      << " with no nearby graph node), " << named << " of " << items.objects.size()
+                      << " objects named\n";
             for (const auto bot : session.bot_players())
                 if (const auto* mind = session.bot_mind(bot))
                 {
@@ -928,7 +986,7 @@ int main(int argc, char** argv)
                    : 1;
     if (argc == 2 && std::string_view(argv[1]) == "strings")
         return strings() ? 0 : 1;
-    if (argc == 2 && std::string_view(argv[1]) == "brain")
-        return brain() ? 0 : 1;
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "brain")
+        return brain(argc == 3 ? argv[2] : nullptr) ? 0 : 1;
     return argc == 2 && run(argv[1]) && cache(argv[1]) && match(argv[1]) && rotation(argv[1]) ? 0 : 1;
 }
