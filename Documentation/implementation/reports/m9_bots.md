@@ -6,10 +6,12 @@ Contract: [bot contracts](../../contracts/bot_contracts.md).
 
 Reported from manual play, tracked here until done:
 
-1. **Kill messages show `%s` (bug).** The kill notices in the upper-left corner
+1. **Kill messages show `%s` (fixed 2026-12-02).** The kill notices in the upper-left corner
    print the placeholder instead of the bot's (or victim's) name. Find where the
    notice text is formatted from the original string and why the names are not
-   substituted.
+   substituted. Cause: retail `cres.dll` stores the two-name kill strings as
+   `%%s slagged %%s`, formatted twice by the original; the client now collapses
+   `%%` once before the names (multiplayer contract, combat announcements).
 2. **Review bot difficulty.** Recheck the five skill levels (`bot_skill` in
    `src/server/bot_brain.cpp`); easy and fair feel too strong. Consider relaxing
    their reaction, aim error, turn rate, vision and hearing, and loading the

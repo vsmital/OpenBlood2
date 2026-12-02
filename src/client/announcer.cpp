@@ -280,8 +280,20 @@ namespace OpenBlood2
         next.character = 4;
         next.file = "Sounds\\Voice\\" + std::string(file);
         const auto found = strings_.strings.find(resource);
-        if (found == strings_.strings.end() || found->second.empty() || found->second.size() >= 128 ||
-            !format_names(found->second, names, next.text))
+        // Retail cres.dll stores the two-name kill strings as "%%s slagged %%s": the
+        // original formats them twice (the string service turns %% into %, then the
+        // names fill %s). A template holding %%s is collapsed once before the names;
+        // without it the notices printed a literal "%s slagged %s".
+        std::string pattern;
+        if (found != strings_.strings.end())
+        {
+            pattern = found->second;
+            std::string collapsed;
+            if (pattern.find("%%s") != std::string::npos && format_names(pattern, {}, collapsed))
+                pattern = std::move(collapsed);
+        }
+        if (found == strings_.strings.end() || pattern.empty() || found->second.size() >= 128 ||
+            !format_names(pattern, names, next.text))
         {
             ++fallback_texts;
             if (error.empty())

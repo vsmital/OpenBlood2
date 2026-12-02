@@ -1304,6 +1304,10 @@ player names are literal data. Missing, oversized or malformed DLL strings
 use the exact original fallback and increment a visible diagnostic. Extra names
 are permitted for source templates without placeholders. Invalid characters or
 names fail without changing the output. Never execute commercial DLL code.
+Retail cres.dll stores the two-name kill strings with doubled signs
+(`%%s slagged %%s`), formatted twice by the original; a DLL template holding
+`%%s` is collapsed once (`%%` to `%`) before the names fill it, as the flag
+notices already do. Without it, kill notices printed a literal `%s` (2026-12-02).
 
 For translated clients, the same resource IDs can supply UTF-8 catalog strings.
 Numbered placeholders let languages reorder names while inserting each name as

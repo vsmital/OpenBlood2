@@ -142,7 +142,8 @@ namespace
                                                   {4102, u"%s / %s"},
                                                   {4103, u"%s %s %s"},
                                                   {4300, u"%s eliminated %% himself"},
-                                                  {4330, u"Bad %s"}})
+                                                  {4330, u"Bad %s"},
+                                                  {4122, u"%%s Sodomized %%s"}})
                                     .b;
         CHECK(mount(resources, root / "strings.rez", dir, error));
         ClientAnnouncer announcer;
@@ -155,6 +156,9 @@ namespace
               line.text == "A%s eliminated % himself");
         CHECK(announcer.finish({0, 0, 0}, resources, line) && line.text == "Humiliate Him!");
         CHECK(announcer.fallback_texts == 4 && !announcer.error.empty());
+        // Retail two-name kill strings double their percent signs; the names still fill them.
+        CHECK(announcer.frag(22, {"A%s", 0}, {"V%n", 1}, false, resources, line) &&
+              line.text == "A%s Sodomized V%n" && announcer.fallback_texts == 4);
         announcer.set_translations([](unsigned id) -> std::string_view
         {
             switch (id)
