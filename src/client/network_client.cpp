@@ -90,6 +90,16 @@ namespace OpenBlood2
         }
         if (phase_ == Phase::Closing)
             return true;
+        // Pose packets are staged and committed as one frame; every other message
+        // sees the committed world, in the same order as when each pose applied
+        // at once. A pose packet is a State-channel packet none of the tagged
+        // decoders below claims.
+        const bool pose = event.channel == Net::Channel::State && !Net::is_effect_packet(event.bytes) &&
+                          !Net::is_effect_batch(event.bytes) && !Net::is_audio_packet(event.bytes) &&
+                          !Net::is_weapon_frame_packet(event.bytes) && !Net::is_command_packet(event.bytes) &&
+                          !Net::is_private_packet(event.bytes) && !Net::is_movement_packet(event.bytes);
+        if (!pose && !receiver_.commit(error))
+            return false;
         if (event.channel == Net::Channel::Effects || Net::is_effect_packet(event.bytes) ||
             Net::is_effect_batch(event.bytes))
         {
@@ -242,7 +252,7 @@ namespace OpenBlood2
                 return true;
             if (phase_ != Phase::Active)
                 return false;
-            const auto result = receiver_.receive(value, error);
+            const auto result = receiver_.stage(value, error);
             if (result == NetworkWorldReceiver::StateResult::Refused)
                 return false;
             if (result == NetworkWorldReceiver::StateResult::Applied)
@@ -383,6 +393,8 @@ namespace OpenBlood2
             if (phase_ == Phase::Active)
                 deadline_ = now + 15s;
         }
+        if (!receiver_.commit(error))
+            return fail(error, "Invalid server message/channel/order");
         if (phase_ == Phase::Active && setup_)
         {
             const auto result = movement_.receive(*setup_, error);

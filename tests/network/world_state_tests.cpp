@@ -163,6 +163,29 @@ namespace
         second.objects[0].pose.position.x = 40;
         CHECK(receiver.receive(second, error_) == Status::Applied &&
               receiver.receive(first, error_) == Status::Applied);
+        // Staged packets (the client's burst path) apply only on commit, as one
+        // frame: a later packet replaces an earlier one for the same object, and the
+        // checks still run per packet against the committed world.
+        {
+            const auto committed = receiver.world().frame().sequence;
+            auto early = state, late = state;
+            early.sequence = 15;
+            early.time = 1.25;
+            early.objects.resize(1);
+            early.objects[0].pose.position.x = 50;
+            late.sequence = 16;
+            late.time = 1.3;
+            late.objects.resize(1);
+            late.objects[0].pose.position.x = 60;
+            CHECK(receiver.stage(early, error_) == Status::Applied && receiver.stage(late, error_) == Status::Applied);
+            CHECK(receiver.staged() && receiver.world().frame().sequence == committed &&
+                  receiver.world().get(ObjectId{0, 1})->pose.position.x == 40);
+            CHECK(receiver.stage(early, error_) == Status::Ignored); // Its sequence is already behind.
+            CHECK(receiver.commit(error_) && !receiver.staged());
+            CHECK(receiver.world().frame().sequence == committed + 1 && receiver.world().frame().time == 1.3 &&
+                  receiver.world().get(ObjectId{0, 1})->pose.position.x == 60);
+            CHECK(receiver.commit(error_) && receiver.world().frame().sequence == committed + 1); // Nothing staged.
+        }
         auto future = second;
         future.membership = 16;
         future.sequence = 17;

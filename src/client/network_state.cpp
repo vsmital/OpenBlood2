@@ -6,6 +6,13 @@ namespace OpenBlood2
 {
     NetworkWorldReceiver::StateResult NetworkWorldReceiver::receive(const Net::WorldState& state, std::string& error)
     {
+        const auto result = stage(state, error);
+        if (result == StateResult::Applied && !commit(error))
+            return StateResult::Refused;
+        return result;
+    }
+    NetworkWorldReceiver::StateResult NetworkWorldReceiver::stage(const Net::WorldState& state, std::string& error)
+    {
         error.clear();
         if (!Net::valid_state(state))
         {
@@ -21,9 +28,16 @@ namespace OpenBlood2
             const auto* object = world_.get(motion.id);
             if (!object || object->pose_revision != motion.pose_revision || motion.id.slot >= histories_.size())
                 continue;
+            // The newest of the committed history and anything already staged.
             const auto& history = histories_[motion.id.slot];
-            if (history.generation != motion.id.generation || history.sequence >= state.sequence ||
-                (!history.samples.empty() && history.samples.back().time > state.time))
+            const auto staged = pending_.find(motion.id.slot);
+            const auto sequence = staged != pending_.end() ? staged->second.sequence : history.sequence;
+            const bool sampled = staged != pending_.end() || !history.samples.empty();
+            const double last = staged != pending_.end() ? staged->second.time
+                                : history.samples.empty() ? 0
+                                                          : history.samples.back().time;
+            if (history.generation != motion.id.generation || sequence >= state.sequence ||
+                (sampled && last > state.time))
                 continue;
             if ((object->model && motion.animation.animation >= object->model->animations.size()) ||
                 (object->sprite && motion.sprite_track.has_frame && !object->sprite->frames.empty() &&
@@ -36,35 +50,68 @@ namespace OpenBlood2
         }
         if (accepted.empty())
             return StateResult::Ignored;
-        auto frame = world_.frame();
-        ++frame.sequence;
-        frame.time = std::max(frame.time, state.time);
+        // Staged, not applied: a burst of pose packets (seven objects each) becomes
+        // one committed frame. Every check above ran against the committed world,
+        // which motions do not change (identity, pose revision and assets stay).
+        // Interpolation history is staged as well and advances only when the commit
+        // succeeds, so a refused frame changes nothing.
         for (const auto* motion : accepted)
         {
-            const auto found = std::lower_bound(frame.objects.begin(), frame.objects.end(), motion->id.slot,
-                                                [](const auto& object, auto slot) { return object.id.slot < slot; });
-            Net::apply_motion(*motion, *found);
+            pending_[motion->id.slot] = {*motion, state.sequence, state.time};
+            pending_history_.push_back({motion->id.slot, state.sequence, state.time, *motion});
+        }
+        pending_time_ = std::max(pending_time_, state.time);
+        return StateResult::Applied;
+    }
+    bool NetworkWorldReceiver::commit(std::string& error)
+    {
+        error.clear();
+        if (pending_.empty())
+            return true;
+        const auto pending = std::move(pending_);
+        const auto history_updates = std::move(pending_history_);
+        const auto time = pending_time_;
+        pending_.clear();
+        pending_history_.clear();
+        pending_time_ = 0;
+        auto frame = world_.frame();
+        ++frame.sequence;
+        frame.time = std::max(frame.time, time);
+        auto object = frame.objects.begin();
+        for (const auto& [slot, staged] : pending)
+        {
+            object = std::lower_bound(object, frame.objects.end(), slot,
+                                      [](const auto& o, auto s) { return o.id.slot < s; });
+            // Membership only changes through receive(WorldUpdate), which commits
+            // first, so every staged object is still present.
+            if (object == frame.objects.end() || object->id != staged.motion.id)
+            {
+                error = "Staged network pose lost its object";
+                return false;
+            }
+            Net::apply_motion(staged.motion, *object);
         }
         auto candidate = world_;
         if (!candidate.apply(std::move(frame), error))
-            return StateResult::Refused;
+            return false;
         if (collision_.active() && !collision_.receive(candidate, error))
-            return StateResult::Refused;
+            return false;
         world_ = std::move(candidate);
-        for (const auto* motion : accepted)
+        // History in arrival order, exactly as each packet used to apply it.
+        for (const auto& update : history_updates)
         {
-            auto& history = histories_[motion->id.slot];
-            history.sequence = state.sequence;
-            if (!history.samples.empty() && history.samples.back().time == state.time)
-                history.samples.back() = {state.time, *motion};
+            auto& history = histories_[update.slot];
+            history.sequence = update.sequence;
+            if (!history.samples.empty() && history.samples.back().time == update.time)
+                history.samples.back() = {update.time, update.motion};
             else
             {
                 if (history.samples.size() == 8)
                     history.samples.erase(history.samples.begin());
-                history.samples.push_back({state.time, *motion});
+                history.samples.push_back({update.time, update.motion});
             }
         }
-        return StateResult::Applied;
+        return true;
     }
     namespace
     {

@@ -69,12 +69,19 @@ namespace OpenBlood2
         membership_sequence_ = 0;
         highest_particle_ = 0;
         membership_time_ = 0;
+        pending_.clear();
+        pending_history_.clear();
+        pending_time_ = 0;
         return true;
     }
     bool NetworkWorldReceiver::receive(const Net::WorldUpdate& update, const World& geometry, ModelStore& models,
                                        SpriteStore& sprites, std::string& error)
     {
         error.clear();
+        // Poses staged before this reliable update were checked against the
+        // membership they arrived under: apply them first, as before.
+        if (!commit(error))
+            return false;
         Net::WorldSnapshot next;
         if (const auto* baseline = std::get_if<Net::WorldSnapshot>(&update))
         {
