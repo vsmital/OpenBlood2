@@ -119,7 +119,10 @@ The local message is an owned `WeaponFire` value: position, direction, byte seed
 weapon ID, alternate and hand. It goes through the server shell, live CPlayerObj,
 `FireCurrentWeapon`, `CWeapon::Fire`, spread, eye alignment and vector intersection.
 Wrong weapon/hand, dead/stale player, nonfinite vectors and unavailable collision
-are rejected. The two imported `WeaponData` entries retain **all** source fields.
+are rejected. A player eye pressed against a surface makes the eye-alignment ray
+hit at the muzzle; the source would normalize a zero vector, and the port keeps the
+spread direction instead (an adaptation found by the bot soak: refusing the fire
+disconnected the network player). The two imported `WeaponData` entries retain **all** source fields.
 
 | Weapon | Primary damage | Alternate damage | Range | Ammo/use | Reload/alt |
 | --- | --- | --- | --- | --- | --- |

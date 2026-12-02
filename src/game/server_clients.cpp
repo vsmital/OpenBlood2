@@ -595,8 +595,22 @@ namespace OpenBlood2
         if (distance > dims.y)
         {
             from.y = from.y - distance + (dims.y + 0.1f);
-            return MoveObject(h, &from);
+            const auto moved = MoveObject(h, &from);
+            if (moved != DE_OK || !multiplayer_player)
+                return moved;
         }
-        return DE_OK; // Already close enough; original helper does not move upward.
+        // Already close enough; original helper does not move upward. A network
+        // player whose body still starts inside primary geometry (a marker in a
+        // niche too low for a tall character, the nudge refused) is refused, so
+        // the spawn's next-marker retry places it instead of an embedded body
+        // that neither the server replay nor the client prediction can move.
+        if (multiplayer_player)
+        {
+            CollisionHit embedded;
+            const auto query = collision->sweep(r->state.m_Pos, r->state.m_Pos, r->dimensions, embedded, 0.01);
+            if (query == CollisionQuery::Invalid || (query == CollisionQuery::Hit && embedded.start_solid))
+                return DE_ERROR;
+        }
+        return DE_OK;
     }
 } // namespace OpenBlood2

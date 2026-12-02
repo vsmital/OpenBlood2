@@ -537,13 +537,26 @@ namespace OpenBlood2
     }
     HSTRING ServerAdapter::make_string(const char* text)
     {
-        if (!text || std::strlen(text) > 4096 || string_tokens_.size() >= 65536)
+        if (!text || std::strlen(text) > 4096 || strings_.size() >= max_live_strings)
         {
             objects_.fail(ObjectError::Limit, "Invalid string or session string token limit");
             return nullptr;
         }
-        string_tokens_.push_back(std::make_unique<StringHandle>());
-        HSTRING h = string_tokens_.back().get();
+        // A released handle is reused only after max_retired_strings later
+        // releases, so a stale handle stays detectable for that long; tokens are
+        // bounded by live plus retired strings instead of growing per creation.
+        HSTRING h = nullptr;
+        if (retired_strings_.size() >= max_retired_strings)
+        {
+            h = retired_strings_.front();
+            retired_strings_.pop_front();
+            ++reused_strings_;
+        }
+        else
+        {
+            string_tokens_.push_back(std::make_unique<StringHandle>());
+            h = string_tokens_.back().get();
+        }
         strings_.emplace(h, String{text, 1});
         return h;
     }
@@ -566,7 +579,10 @@ namespace OpenBlood2
             return;
         }
         if (--it->second.references == 0)
+        {
             strings_.erase(it);
+            retired_strings_.push_back(h);
+        }
     }
     char* ServerAdapter::string_data(HSTRING h)
     {

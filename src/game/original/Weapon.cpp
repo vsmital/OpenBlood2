@@ -160,14 +160,13 @@ FireResult CWeapon::Fire(const WeaponFire& request)
             }
             if (query == SegmentResult::Hit)
                 aim = aim_hit.point;
-            aim_direction = vector_subtract(aim, last_shot.request.position);
-            const auto aim_length = std::sqrt(vector_dot(aim_direction, aim_direction));
-            if (aim_length < 1e-6f)
-            {
-                last_shot.result = FireResult::Invalid;
-                return false;
-            }
-            aim_direction = vector_scale(aim_direction, 1 / aim_length);
+            const auto aligned = vector_subtract(aim, last_shot.request.position);
+            const auto aim_length = std::sqrt(vector_dot(aligned, aligned));
+            // An eye pressed against a surface hits it at the muzzle: the source
+            // normalizes a zero vector there. Adaptation: keep the spread direction
+            // (the shot still meets that surface) instead of refusing the fire.
+            if (aim_length >= 1e-6f)
+                aim_direction = vector_scale(aligned, 1 / aim_length);
         }
         last_shot.direction = aim_direction;
         last_shot.end = vector_add(last_shot.request.position, vector_scale(aim_direction, range));

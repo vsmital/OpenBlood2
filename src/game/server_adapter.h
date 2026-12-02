@@ -355,6 +355,16 @@ namespace OpenBlood2
                 return save_service_allowed(name);
             return true;
         }
+        // Simultaneously live strings, and released handles held back before reuse.
+        static constexpr std::size_t max_live_strings = 65536, max_retired_strings = 16384;
+        std::size_t string_tokens() const
+        {
+            return string_tokens_.size();
+        }
+        std::uint64_t reused_strings() const
+        {
+            return reused_strings_;
+        }
         std::size_t string_count() const
         {
             return strings_.size();
@@ -549,6 +559,8 @@ namespace OpenBlood2
         bool moving_ = false;
         bool models_advancing_ = false, physics_advancing_ = false;
         std::vector<std::unique_ptr<StringHandle>> string_tokens_;
+        std::deque<HSTRING> retired_strings_; // Released handles, oldest first.
+        std::uint64_t reused_strings_ = 0;
         std::unordered_map<HSTRING, String> strings_;
         std::unordered_map<HMESSAGEWRITE, Message, MessageHandleHash> messages_;
         std::vector<std::unique_ptr<ObjectList>> list_tokens_;

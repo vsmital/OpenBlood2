@@ -1562,6 +1562,14 @@ marker retry as an occupied marker; in Team and CTF the retry keeps the source
 same/neutral-team filter. Only every eligible marker failing is refused; this is
 not depenetration for moving players.
 
+The [all-maps bot soak](../implementation/reports/m9_bots.md#all-maps-soak-2026-12-02)
+found a spawn marker in a niche too low for Gabriella (46 half-height): the bounded
+world nudge refused, the ground drop does not move a body upward, and the network
+player entered embedded, so the client prediction and the server replay both
+failed every frame. `MoveObjectToGround` now refuses a network player whose body
+still starts inside primary geometry (0.01 tolerance) after the drop, which takes
+the same list-order marker retry. Solo, AI and decoration placement are unchanged.
+
 LevelChanging already cancels client/server firing. Stop emitting client weapon
 frames during that intermission, including synchronous server map loading;
 otherwise a slow load can exhaust the unchanged 64-frame ACK window despite

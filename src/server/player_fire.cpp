@@ -186,7 +186,11 @@ namespace OpenBlood2
                 else
                 {
                     delivered = false;
-                    error = "Authoritative network weapon fire failed";
+                    error = "Authoritative network weapon fire failed (result " + std::to_string(int(result)) +
+                            ", weapon " + std::to_string(int(predicted.weapon)) + ", hand " + std::to_string(hand) +
+                            ")";
+                    if (const auto objects = game_.objects.diagnostics(); !objects.empty())
+                        error += ": " + objects.back();
                 }
             };
             const auto sound =

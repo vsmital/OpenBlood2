@@ -948,7 +948,7 @@ payload version 1; their `PRECREATE_SAVEGAME` refusals are gone.
   order and widths: booleans are bytes, RotatingDoor's open directions are shorts written as DWords,
   the CDestructable block keeps its `0xcececece` markers. Empty strings are the original NULL
   HSTRING; the others are written with `WriteToMessageString`, which produces the same bytes
-  without a temporary HSTRING (session string tokens are never reused, so repeated saves
+  without a temporary HSTRING (session string tokens were once never reused, so repeated saves
   would exhaust them).
 - **Restore branches.** `PRECREATE_SAVEGAME` reads no property and keeps only the original
   post-processing (BSP name, cleared skin, the constructor's flags, TripLaser's forced model

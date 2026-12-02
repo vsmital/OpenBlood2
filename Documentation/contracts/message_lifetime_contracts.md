@@ -21,8 +21,8 @@ An adapter owns only its live message map. Ending a message erases the payload;
 there is no retained token per completed message. The existing limit of 65,536
 now bounds **simultaneously live** messages. A refusal preserves all live messages,
 and releasing one allows another allocation. The map may retain bucket capacity
-at its bounded high-water mark. Other object/string/list/client token policies
-are unchanged and remain separately bounded.
+at its bounded high-water mark. Other object/list/client token policies
+are unchanged and remain separately bounded. Strings are covered below.
 
 Routed dispatch is still synchronous and checked, with the same owned bytes and
 typed damage/key/pickup payloads. A callback borrows its reader: it cannot release
@@ -83,3 +83,18 @@ fix in `cmake/PatchSdlProperties.cmake`. It prevents a late Wayland HDR callback
 from dereferencing a missing property group during shutdown. The public-API
 `platform.destroyed_properties` regression must remain; review the patch on SDL
 updates. This does not change the chosen dependency revisions or game rules.
+
+## Session strings
+
+`HSTRING` stays a pointer (`StringHandle*`) because the original code stores,
+compares and passes it as one. The all-maps bot soak showed that a session-long
+token per creation was a server lifetime limit: with six players every map
+created 30,000–37,000 strings a minute (`CreateString` and
+`ReadFromMessageHString`) while about 20 were live, so creation failed after about
+two minutes and later joins failed. A released handle (last reference freed) now
+waits in a FIFO of `max_retired_strings` (16,384) and is reused only when that
+queue is full. Stale `GetStringData`, `CopyString` and `FreeString` calls stay
+detected while the handle waits; after 16,384 later releases a stale handle may
+name a new string. `max_live_strings` (65,536) bounds simultaneously live strings,
+and tokens are bounded by live plus retired. `network.session_strings` covers
+reuse, stale release and the live limit.
