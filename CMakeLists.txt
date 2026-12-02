@@ -25,6 +25,7 @@ option(BLOOD2_XR "Build OpenXR support (SDL_GPU sessions; the Quest preset enabl
 option(BLOOD2_GPU_TESTS "Register tests that open a real GPU window" OFF)
 option(BLOOD2_SANITIZERS "Enable ASan/UBSan on project code (Clang/GCC)" OFF)
 set(BLOOD2_TEST_DATA_DIR "" CACHE PATH "Optional private Blood II installation for tests")
+option(BLOOD2_BOT_SOAK "Register the all-maps multiplayer bot soak (private data, about 35 minutes)" OFF)
 set(BLOOD2_DEMO_DATA_DIR "" CACHE PATH "Optional private 1998 Blood II demo directory (B2Demo.rez) for tests")
 
 include(cmake/ProjectOptions.cmake)
@@ -58,8 +59,14 @@ add_library(blood2_client_movement STATIC src/game/original/MoveMgr.cpp src/clie
 target_link_libraries(blood2_client_movement PUBLIC engine_core)
 blood2_project_options(blood2_client_movement)
 
-add_library(blood2_client_network STATIC src/client/network_effects.cpp src/client/frag_table.cpp src/client/network_speech.cpp src/client/network_audio.cpp src/client/network_weapons.cpp src/client/network_client.cpp src/client/network_world.cpp src/client/network_state.cpp src/client/network_collision.cpp src/client/network_movement.cpp src/client/network_player_events.cpp src/client/network_camera.cpp)
-target_link_libraries(blood2_client_network PUBLIC engine_core blood2_net blood2_client_effects blood2_client_movement blood2_client_weapons blood2_client_speech)
+# Device-free client control: collision replica and CMoveMgr prediction. Shared by
+# the network client and the server's in-process bot clients.
+add_library(blood2_client_control STATIC src/client/network_collision.cpp src/client/network_movement.cpp)
+target_link_libraries(blood2_client_control PUBLIC engine_core blood2_net blood2_client_movement)
+blood2_project_options(blood2_client_control)
+
+add_library(blood2_client_network STATIC src/client/network_effects.cpp src/client/frag_table.cpp src/client/network_speech.cpp src/client/network_audio.cpp src/client/network_weapons.cpp src/client/network_client.cpp src/client/network_world.cpp src/client/network_state.cpp src/client/network_player_events.cpp src/client/network_camera.cpp)
+target_link_libraries(blood2_client_network PUBLIC engine_core blood2_net blood2_client_control blood2_client_effects blood2_client_movement blood2_client_weapons blood2_client_speech)
 blood2_project_options(blood2_client_network)
 
 add_library(blood2_client_speech STATIC src/game/original/VoiceMgr.cpp src/game/original/CommLink.cpp)
@@ -240,8 +247,8 @@ if(BLOOD2_BUILD_CLIENT)
 endif()
 blood2_project_options(blood2_game)
 
-add_library(blood2_server_runtime STATIC src/server/effects.cpp src/server/audio.cpp src/server/session.cpp src/server/network.cpp src/server/player_movement.cpp src/server/player_events.cpp src/server/player_camera.cpp src/server/player_weapons.cpp src/server/player_commands.cpp src/server/player_fire.cpp)
-target_link_libraries(blood2_server_runtime PUBLIC blood2_game blood2_net)
+add_library(blood2_server_runtime STATIC src/server/effects.cpp src/server/audio.cpp src/server/session.cpp src/server/bots.cpp src/server/bot_brain.cpp src/server/bot_think.cpp src/server/network.cpp src/server/player_movement.cpp src/server/player_events.cpp src/server/player_camera.cpp src/server/player_weapons.cpp src/server/player_commands.cpp src/server/player_fire.cpp)
+target_link_libraries(blood2_server_runtime PUBLIC blood2_game blood2_net blood2_client_control)
 blood2_project_options(blood2_server_runtime)
 if(BLOOD2_BUILD_SERVER)
     add_executable(blood2_server src/server/main.cpp)

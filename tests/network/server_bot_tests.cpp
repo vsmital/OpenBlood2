@@ -1,0 +1,904 @@
+﻿#include "game/client_replication.h"
+#include "game/game_settings.h"
+#include "game/original/PlayerObj.h"
+#include "game/weapon_messages.h"
+#include "game/original/WeaponDefs.h"
+#include "server/bot_brain.h"
+#include "server/bots.h"
+#include "server/session.h"
+#include "engine/atomic_file.h"
+#include "engine/resources.h"
+#include "engine/user_directory.h"
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <map>
+using namespace OpenBlood2;
+using namespace OpenBlood2::Net;
+#define CHECK(x)                                                                                                       \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(x))                                                                                                      \
+        {                                                                                                              \
+            std::cerr << __LINE__ << ": " #x " " << error << '\n';                                                     \
+            return false;                                                                                              \
+        }                                                                                                              \
+    } while (false)
+namespace
+{
+    std::size_t crypt_nodes = 0, crypt_edges = 0; // run()'s generated bb_crypt graph, for cache().
+    // Headless: names, profile validity and the shared --bots option.
+    bool profiles()
+    {
+        std::string error;
+        for (std::uint64_t i = 0; i < 16; ++i)
+        {
+            const auto profile = bot_profile(i);
+            CHECK(valid_profile(profile) && profile.character == i % 4 && profile.team == 0);
+            for (std::uint64_t j = 0; j < i; ++j)
+                CHECK(bot_profile(j).name != profile.name);
+        }
+        CHECK(bot_profile(0).name == "Caleb (bot)" && bot_profile(5).name == "Ophelia (bot 2)");
+        MultiplayerRules rules;
+        CHECK(rules.bots == 0 && rules.valid());
+        CHECK(parse_match_option("--bots", "15", rules) && rules.bots == 15 && rules.valid());
+        CHECK(!parse_match_option("--bots", "16", rules) && !parse_match_option("--bots", "-1", rules));
+        rules.bots = 16;
+        CHECK(!rules.valid());
+        rules = {};
+        CHECK(rules.bot_skill == 3 && parse_match_option("--bot-skill", "5", rules) && rules.bot_skill == 5);
+        CHECK(!parse_match_option("--bot-skill", "0", rules) && !parse_match_option("--bot-skill", "6", rules));
+        rules.bot_skill = 0;
+        CHECK(!rules.valid());
+        std::cout << "Bot profiles and --bots option passed\n";
+        return true;
+    }
+    std::vector<std::string> bot_names(const ServerSession& session)
+    {
+        return session.bot_names();
+    }
+    // Headless: B3 tables and angle helpers.
+    bool brain()
+    {
+        std::string error;
+        // Harder skills react faster, aim tighter, turn faster and see further.
+        for (unsigned level = 1; level < 5; ++level)
+        {
+            const auto a = bot_skill(level), b = bot_skill(level + 1);
+            CHECK(b.reaction < a.reaction && b.aim_error < a.aim_error && b.turn_rate > a.turn_rate &&
+                  b.vision > a.vision && b.awareness > a.awareness);
+        }
+        CHECK(bot_skill(0).reaction == bot_skill(1).reaction && bot_skill(9).reaction == bot_skill(5).reaction);
+        // Weapons: original projectile data, preference and the splash band.
+        const auto* beretta = bot_weapon(WEAP_BERETTA);
+        const auto* ray = bot_weapon(WEAP_DEATHRAY);
+        const auto* howitzer = bot_weapon(WEAP_HOWITZER);
+        const auto* knife = bot_weapon(WEAP_MELEE);
+        CHECK(beretta && ray && howitzer && knife && !bot_weapon(WEAP_PROXIMITYBOMB) && !bot_weapon(0));
+        CHECK(beretta->speed == 0 && howitzer->speed > 0 && howitzer->splash && knife->melee);
+        CHECK(bot_weapon_score(*ray, 500) > bot_weapon_score(*beretta, 500));
+        CHECK(bot_weapon_score(*howitzer, 100) < bot_weapon_score(*beretta, 100));
+        CHECK(bot_weapon_score(*knife, 40) > 0 && bot_weapon_score(*knife, 1000) == 0);
+        // Pickup models as a client renders them.
+        CHECK(bot_item("Models/Powerups/Health_pu.abc").item == BotItem::Health);
+        CHECK(bot_item("models\\powerups\\NecroWard_pu.abc").item == BotItem::Armor);
+        const auto tesla = bot_item("Models/Powerups/TeslaCannon_pu.abc");
+        CHECK(tesla.item == BotItem::Weapon && tesla.weapon == WEAP_TESLACANNON);
+        CHECK(bot_item("Models/Powerups/key.abc").item == BotItem::None &&
+              bot_item("Models/Characters/Caleb.abc").item == BotItem::None);
+        // Angles wrap; turning is capped and normalized.
+        constexpr float pi = 3.14159265f;
+        CHECK(std::abs(bot_angle(pi - .1f, -pi + .1f) + .2f) < 1e-4f);
+        CHECK(std::abs(bot_turn(0, 1, .25f) - .25f) < 1e-6f && bot_turn(0, .1f, .25f) == .1f);
+        CHECK(std::abs(bot_turn(pi - .05f, -pi + .05f, .25f) - (-pi + .05f)) < 1e-4f);
+        std::cout << "Bot brain tables, weapon scores, pickup models and aim angles passed\n";
+        return true;
+    }
+    bool run(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        // CTest keeps each test's user directory between runs: start without a cache.
+        {
+            std::filesystem::path user;
+            CHECK(user_directory(user, error));
+            std::error_code ec;
+            std::filesystem::remove_all(user / "cache" / "navigation", ec);
+            CHECK(!ec);
+        }
+        MultiplayerRules rules;
+        rules.bots = 3;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        CHECK(session.bot_count() == 3 && session.player_count() == 3);
+        const auto bots = session.bot_players();
+        CHECK(bots.size() == 3 && session.is_bot(bots[0]) && !session.is_bot(0));
+        const auto ticks = [&](unsigned count) -> bool
+        {
+            for (unsigned i = 0; i < count; ++i)
+            {
+                CHECK(session.tick(error));
+                for (const auto& warning : session.take_warnings())
+                {
+                    error = warning;
+                    CHECK(warning.find("Bot") == std::string::npos);
+                }
+            }
+            return true;
+        };
+        // B1 checks drive the bots by intent; roaming (B2) is checked below.
+        for (const auto bot : bots)
+            CHECK(session.set_bot_roaming(bot, false));
+        CHECK(ticks(180));
+        CHECK(session.bot_collision_frames >= 60 && session.bot_reports > 0 && session.bot_weapon_frames > 0);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        // Reports are replayed by the authoritative server: the ACK position moves.
+        const auto position = [&](std::uint64_t player, DVector& out) -> bool
+        {
+            std::optional<MovementAck> ack;
+            CHECK(session.movement_ack(player, ack) && ack);
+            out = ack->accepted.position;
+            return true;
+        };
+        bool moved = false;
+        for (unsigned turn = 0; turn < 4 && !moved; ++turn)
+        {
+            DVector before, after;
+            CHECK(position(bots[0], before));
+            BotIntent walk;
+            walk.input.forward = walk.input.run = true;
+            walk.aim = PlayerRotation{0, float(turn) * 1.5707964f};
+            CHECK(session.set_bot_intent(bots[0], walk));
+            CHECK(ticks(60) && position(bots[0], after));
+            moved = std::hypot(after.x - before.x, after.z - before.z) > 32;
+        }
+        CHECK(moved && session.set_bot_intent(bots[0], {}));
+        BotIntent invalid;
+        invalid.aim = PlayerRotation{std::nanf(""), 0};
+        CHECK(!session.set_bot_intent(bots[0], invalid) && !session.set_bot_intent(999999, {}));
+        // Death through the original damage path, then the bot's own USE respawn.
+        auto& game = const_cast<GameSession&>(session.game());
+        MovementSetup attacker_setup, victim_setup;
+        CHECK(session.movement_setup(bots[0], attacker_setup, error) &&
+              session.movement_setup(bots[1], victim_setup, error));
+        auto* attacker = dynamic_cast<CPlayerObj*>(game.objects.get(attacker_setup.owner.object)->game.get());
+        auto* victim = dynamic_cast<CPlayerObj*>(game.objects.get(victim_setup.owner.object)->game.get());
+        CHECK(attacker && victim && !victim->m_bDead);
+        DVector target;
+        CHECK(game.server.GetObjectPos(victim->m_hObject, &target) == DE_OK);
+        auto message = game.server.StartMessageToObject(attacker, victim->m_hObject, damage_message);
+        CHECK(message &&
+              game.server.WriteDamage(message, {{0, 0, 1}, target, 1000, DamageType::Normal, attacker->m_hObject}) ==
+                  DE_OK);
+        CHECK(game.server.EndMessage(message) == DE_OK);
+        CHECK(ticks(2) && victim->m_damage.IsDead());
+        // Slow death (original 10 %) keeps the loadout alive for up to 15
+        // seconds; the bot requests USE only once its loadout reports death.
+        for (unsigned i = 0; i < 25 && !session.bot_respawns; ++i)
+            CHECK(ticks(60));
+        CHECK(!victim->m_bDead && !victim->m_damage.IsDead() && session.bot_respawn_requests > 0 &&
+              session.bot_respawns == 1 && attacker->m_Frags == 1);
+        // Ordered commands use the client sequence and are acknowledged.
+        const auto commands = session.bot_commands;
+        CHECK(session.queue_bot_command(bots[2], {CommandKind::NextWeapon}));
+        CHECK(ticks(30) && session.bot_commands == commands + 1);
+        // Navigation (B2): one generated graph, then a long routed walk driven
+        // only by the bot's ordinary inputs, then free roaming.
+        // Generation runs on a worker thread; wait (in wall time) for it to land.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+        while (!session.bot_navigation_builds && !session.bot_navigation_failures &&
+               std::chrono::steady_clock::now() < deadline)
+            CHECK(ticks(1));
+        CHECK(session.bot_navigation_builds == 1 && session.bot_navigation_failures == 0);
+        // Generated, then written to the (test-isolated) user directory cache.
+        CHECK(!session.bot_navigation().loaded() && session.bot_navigation_cache_writes == 1 &&
+              session.bot_navigation_cache_loads == 0 && session.bot_navigation_cache_failures == 0);
+        crypt_nodes = session.bot_navigation().nodes().size();
+        crypt_edges = session.bot_navigation().edges().size();
+        const auto& graph = session.bot_navigation();
+        const auto& report = graph.report();
+        std::cout << "bb_crypt navigation: " << graph.nodes().size() << " nodes, " << graph.edges().size()
+                  << " edges (" << report.walks << " walk, " << report.jumps << " jump, " << report.drops
+                  << " drop), " << report.components << " components (largest " << report.largest_component
+                  << "), " << report.probes << " probes, " << report.seconds << " s; agent half "
+                  << graph.agent().half.x << 'x' << graph.agent().half.y << ", step " << graph.agent().step
+                  << ", jump " << graph.agent().jump << '\n';
+        CHECK(graph.nodes().size() > 100 && report.walks > graph.nodes().size());
+        const auto start = session.bot_position(bots[0]);
+        CHECK(start);
+        const auto from = graph.nearest(*start);
+        CHECK(from != UINT32_MAX);
+        // The farthest node reachable along at most 40 route nodes, so the walk fits the budget.
+        std::uint32_t goal = UINT32_MAX;
+        float farthest = 0;
+        std::vector<std::uint32_t> path;
+        for (std::uint32_t n = 0; n < graph.nodes().size(); n += 7)
+        {
+            const auto& p = graph.nodes()[n].position;
+            const float d = std::hypot(p.x - start->x, p.z - start->z);
+            if (d > farthest && graph.route(from, n, path) && path.size() <= 40)
+            {
+                farthest = d;
+                goal = n;
+            }
+        }
+        CHECK(goal != UINT32_MAX && farthest > 300);
+        const auto destination = graph.nodes()[goal].position;
+        const auto arrivals = session.bot_arrivals;
+        CHECK(session.set_bot_destination(bots[0], destination) && session.bot_routing(bots[0]));
+        // Jump/drop edges on the plan were proven with the real client movement.
+        CHECK(session.bot_edge_probes > 0);
+        std::cout << "Edge probes " << session.bot_edge_probes << ", rejected " << session.bot_edge_rejections << '\n';
+        for (unsigned i = 0; i < 40 && session.bot_routing(bots[0]); ++i)
+            CHECK(ticks(30));
+        const auto reached = session.bot_position(bots[0]);
+        std::cout << "Routed walk: " << farthest << " units, arrivals " << session.bot_arrivals - arrivals
+                  << ", replans " << session.bot_replans << ", jumps " << session.bot_jumps << ", failures "
+                  << session.bot_route_failures << '\n';
+        CHECK(reached && session.bot_arrivals == arrivals + 1 &&
+              std::hypot(reached->x - destination.x, reached->z - destination.z) < 64);
+        for (const auto bot : bots)
+            CHECK(session.set_bot_roaming(bot, true));
+        // Autonomous bots now also fight (B3): count planned routes, not only arrivals.
+        const auto roamed = session.bot_arrivals, planned = session.bot_routes;
+        CHECK(ticks(60 * 30));
+        std::cout << "Roaming 30 s: arrivals " << session.bot_arrivals - roamed << ", routes " << session.bot_routes
+                  << ", replans " << session.bot_replans << ", failures " << session.bot_route_failures << '\n';
+        CHECK(session.bot_routes >= planned + 3 && session.bot_failures == 0 && session.movement_failures == 0);
+        for (const auto bot : bots)
+            CHECK(session.set_bot_roaming(bot, false));
+        // A human shares the match; removing a bot releases its slot.
+        JoinProfile human;
+        human.name = "Bot fixture human";
+        Joined joined;
+        CHECK(session.join(human, joined, error) && session.player_count() == 4 && !session.is_bot(joined.player));
+        // Kept count (B4): with room for four, a second human evicts a bot (as
+        // network admission does); the bot keeps its name and returns once the
+        // human leaves. Only an explicit removal lowers the count.
+        session.set_bot_capacity(4);
+        const auto evicted = bot_names(session).back();
+        CHECK(session.bot_target() == 3 && session.evict_bot(error) && session.bot_target() == 3);
+        JoinProfile second = human;
+        second.name = "Second fixture human";
+        Joined second_joined;
+        CHECK(session.join(second, second_joined, error) && session.player_count() == 4);
+        CHECK(ticks(120) && session.bot_count() == 2 && session.bot_refills == 0);
+        CHECK(session.leave(second_joined.player) && ticks(90) && session.bot_count() == 3 &&
+              session.bot_refills == 1 && bot_names(session).back() == evicted);
+        session.set_bot_capacity(16);
+        CHECK(ticks(60) && session.remove_bot(error) && session.bot_count() == 2 && session.player_count() == 3);
+        CHECK(session.bot_target() == 2 && ticks(120) && session.bot_count() == 2);
+        CHECK(ticks(60) && session.bot_failures == 0 && session.movement_failures == 0);
+        CHECK(session.leave(joined.player) && session.clear_players());
+        std::cout << "Retail Bloodbath bots: admission, shared 20 Hz collision replica, replayed movement, weapon "
+                     "frames, original death and USE respawn, ordered commands, human coexistence and removal "
+                     "passed\n";
+        return true;
+    }
+    // B3: an autonomous Bloodbath match. Only inputs and commands reach the server;
+    // frags, deaths and respawns come from the original game rules.
+    bool match(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 4;
+        rules.bot_skill = 4;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        for (unsigned i = 0; i < 60 * 90; ++i)
+        {
+            CHECK(session.tick(error));
+            for (const auto& warning : session.take_warnings())
+            {
+                error = warning;
+                CHECK(warning.find("Bot") == std::string::npos);
+            }
+            // BLOOD2_BOT_TRACE: every bot every ten seconds.
+            if (std::getenv("BLOOD2_BOT_TRACE") && i % 600 == 0)
+                for (const auto bot : session.bot_players())
+                {
+                    const auto body = session.bot_body(bot);
+                    const auto* mind = session.bot_mind(bot);
+                    std::vector<std::uint32_t> route;
+                    std::size_t next = 0;
+                    session.bot_route(bot, route, next);
+                    std::cout << "  t " << i / 60 << " bot " << bot;
+                    if (body)
+                        std::cout << " at " << body->position.x << ',' << body->position.y << ','
+                                  << body->position.z << (body->standing ? " standing" : " air");
+                    if (mind)
+                        std::cout << " health " << (mind->stats ? mind->stats->health : -1) << " mode "
+                                  << int(mind->mode) << (mind->item ? " item" : "") << (mind->target ? " target" : "")
+                                  << (mind->chasing ? " chasing" : "") << " goal " << mind->goal.x << ','
+                                  << mind->goal.y << ',' << mind->goal.z;
+                    std::cout << " route " << next << '/' << route.size() << " routes " << session.bot_routes
+                              << '\n';
+                }
+        }
+        int frags = 0;
+        for (const auto id : session.game().objects.snapshot())
+            if (const auto* record = session.game().objects.get(id);
+                const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr)
+                frags += player->m_Frags;
+        std::cout << "Bot match 90 s: sightings " << session.bot_sightings << ", shots " << session.bot_shots
+                  << ", switches " << session.bot_weapon_switches << ", items " << session.bot_item_goals
+                  << ", chases " << session.bot_chases << ", frags " << frags << ", respawns " << session.bot_respawns
+                  << '\n';
+        CHECK(session.bot_sightings > 0 && session.bot_shots > 0 && session.bot_chases > 0);
+        CHECK(frags >= 2 && session.bot_respawns >= 2);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail Bloodbath bot match: sight, aim and fire, weapon choice, chases, original frags and "
+                     "respawns passed\n";
+        return true;
+    }
+    // The navigation cache across sessions: run() wrote bb_crypt's graph, a new
+    // session loads it instead of generating, and a damaged file is refused,
+    // regenerated and replaced.
+    bool cache(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 1;
+        rules.end = MatchEnd::Never;
+        const auto wait = [&](ServerSession& session) -> bool
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+            while (!session.bot_navigation_builds && !session.bot_navigation_failures &&
+                   std::chrono::steady_clock::now() < deadline)
+                CHECK(session.tick(error));
+            return true;
+        };
+        std::filesystem::path directory;
+        CHECK(user_directory(directory, error));
+        directory /= "cache";
+        directory /= "navigation";
+        std::vector<std::filesystem::path> files;
+        {
+            ServerSession session;
+            CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+            const auto started = std::chrono::steady_clock::now();
+            CHECK(wait(session));
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            const auto& graph = session.bot_navigation();
+            CHECK(session.bot_navigation_builds == 1 && session.bot_navigation_cache_loads == 1 &&
+                  session.bot_navigation_cache_writes == 0 && session.bot_navigation_cache_failures == 0);
+            CHECK(graph.loaded() && graph.nodes().size() == crypt_nodes && graph.edges().size() == crypt_edges);
+            std::cout << "bb_crypt navigation from cache in " << seconds << " s (generated in "
+                      << graph.report().seconds << " s)\n";
+            for (unsigned i = 0; i < 120; ++i)
+                CHECK(session.tick(error));
+            CHECK(session.bot_routes > 0 && session.bot_failures == 0 && session.movement_failures == 0);
+            for (const auto& entry : std::filesystem::directory_iterator(directory))
+                if (entry.path().extension() == ".b2nav")
+                    files.push_back(entry.path());
+            CHECK(files.size() == 1);
+        }
+        {
+            // Damage the image (its last edge's kind) without changing its size.
+            std::vector<std::uint8_t> bytes;
+            CHECK(read_file_bounded(files[0], NavigationGraph::image_limit(), bytes, error));
+            bytes[bytes.size() - 5] = 0xff;
+            CHECK(write_file_atomic(files[0], bytes, "test", error));
+            ServerSession session;
+            CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+            CHECK(wait(session));
+            CHECK(session.bot_navigation_builds == 1 && session.bot_navigation_cache_loads == 0 &&
+                  session.bot_navigation_cache_writes == 1 && session.bot_navigation_cache_failures == 1);
+            CHECK(!session.bot_navigation().loaded() && session.bot_navigation().nodes().size() == crypt_nodes);
+            const auto warnings = session.take_warnings();
+            CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w)
+                              { return w.find("Bot navigation cache: refused") != std::string::npos; }));
+            std::vector<std::uint8_t> replaced;
+            CHECK(read_file_bounded(files[0], NavigationGraph::image_limit(), replaced, error) && replaced != bytes);
+        }
+        std::cout << "Retail Bloodbath bot navigation cache: reuse across sessions and damaged-file regeneration "
+                     "passed\n";
+        return true;
+    }
+    // A separate session: original globals allow one bound game session per process.
+    bool rotation(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        // Rotation: bots rejoin the new world at once with fresh identities.
+        MultiplayerRules rotating;
+        rotating.bots = 2;
+        rotating.frags = 0; // Immediate end once a player exists.
+        rotating.following_maps = {"multi/bb_fields"};
+        ServerSession rotation;
+        CHECK(rotation.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rotating));
+        const auto old_bots = rotation.bot_players();
+        for (unsigned i = 0; i < 600 && !rotation.rotation_due(); ++i)
+            CHECK(rotation.tick(error));
+        CHECK(rotation.rotation_due() && rotation.rotate(error));
+        CHECK(rotation.game().world_path == "worlds/multi/bb_fields.dat" && rotation.bot_count() == 2 &&
+              rotation.player_count() == 2 && rotation.bot_players()[0] > old_bots.back());
+        const auto reports = rotation.bot_reports;
+        for (unsigned i = 0; i < 120; ++i)
+            CHECK(rotation.tick(error));
+        CHECK(rotation.bot_reports > reports && rotation.bot_failures == 0 && rotation.movement_failures == 0);
+        std::cout << "Retail Bloodbath bot rotation: immediate rejoin with fresh identities and continued reports "
+                     "passed\n";
+        return true;
+    }
+    // Session strings: released handles are reused only after max_retired_strings
+    // later releases (stale handles stay detectable until then), so a server
+    // creating and freeing strings every frame never reaches the live limit.
+    bool strings()
+    {
+        std::string error; // Printed by CHECK.
+        GameSession g;
+        CHECK(g.initialize());
+        auto& s = g.server;
+        const auto first = s.CreateString("first");
+        CHECK(first && std::string(s.GetStringData(first)) == "first");
+        s.FreeString(first);
+        CHECK(!s.GetStringData(first)); // Released: stale until reused.
+        const auto errors = g.objects.failure_count();
+        s.FreeString(first);            // A stale release is refused and recorded.
+        CHECK(g.objects.failure_count() == errors + 1);
+        // Four times the old session-long limit of creations, never more than two live.
+        HSTRING kept = s.CreateString("kept");
+        CHECK(kept);
+        for (std::size_t i = 0; i < 4 * ServerAdapter::max_live_strings; ++i)
+        {
+            const auto h = s.CreateString("churn");
+            CHECK(h && h != kept && s.string_count() == 2);
+            s.FreeString(h);
+        }
+        CHECK(std::string(s.GetStringData(kept)) == "kept" && s.reused_strings() > 0 &&
+              s.string_tokens() <= ServerAdapter::max_retired_strings + 2);
+        // The live limit still holds.
+        std::vector<HSTRING> live;
+        while (live.size() + 1 < ServerAdapter::max_live_strings)
+        {
+            live.push_back(s.CreateString("live"));
+            CHECK(live.back());
+        }
+        CHECK(!s.CreateString("over") && s.string_count() == ServerAdapter::max_live_strings);
+        s.FreeString(live.back());
+        live.pop_back();
+        CHECK(s.CreateString("again"));
+        std::cout << "Session strings: " << 4 * ServerAdapter::max_live_strings << " creations reused "
+                  << s.reused_strings() << " handles over " << s.string_tokens()
+                  << " tokens; stale release and live limit passed\n";
+        return true;
+    }
+    // Soak: every retail Bloodbath map (or those containing `filter`) with `bots`
+    // bots for `seconds` simulated seconds after the graph is ready. A bot is
+    // stuck when it is alive, sees no enemy and stays within 64 units for 10 s;
+    // each episode is reported with the bot's state. Fails on bot, movement or
+    // control failures, bot warnings, a missing graph or more than `stuck_limit`
+    // episodes on any map.
+    struct SoakRow
+    {
+        std::string map;
+        std::size_t nodes = 0, components = 0;
+        std::uint64_t frags = 0, respawns = 0, sightings = 0, shots = 0, items = 0, routes = 0, arrivals = 0;
+        std::uint64_t route_failures = 0, stuck = 0;
+        double longest = 0, wall = 0;
+    };
+    bool soak(const char* data, unsigned seconds, unsigned bots, unsigned stuck_limit, const char* filter)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        std::vector<std::string> maps;
+        {
+            Resources resources;
+            CHECK(resources.mount_game(config, error));
+            for (const auto& [path, entry] : resources.index())
+                if (path.starts_with("worlds/multi/bb_") && path.ends_with(".dat") &&
+                    (!filter || path.find(filter) != std::string::npos))
+                    maps.push_back(path.substr(std::string("worlds/").size(),
+                                               path.size() - std::string("worlds/").size() - 4));
+        }
+        std::sort(maps.begin(), maps.end());
+        CHECK(!maps.empty());
+        std::vector<SoakRow> rows;
+        bool ok = true;
+        for (const auto& map : maps)
+        {
+            const auto wall = std::chrono::steady_clock::now();
+            MultiplayerRules rules;
+            rules.bots = bots;
+            rules.end = MatchEnd::Never;
+            ServerSession session;
+            CHECK(session.start(config, map, GAMETYPE_BLOODBATH, error, rules));
+            SoakRow row;
+            row.map = map;
+            bool clean = true;
+            const auto tick = [&]() -> bool
+            {
+                CHECK(session.tick(error));
+                for (const auto& warning : session.take_warnings())
+                {
+                    std::cout << "  " << map << " warning: " << warning << '\n';
+                    clean = clean && warning.find("Bot") == std::string::npos;
+                }
+                return true;
+            };
+            const auto deadline = wall + std::chrono::seconds(240);
+            while (!session.bot_navigation_builds && !session.bot_navigation_failures &&
+                   std::chrono::steady_clock::now() < deadline)
+                CHECK(tick());
+            const auto& graph = session.bot_navigation();
+            row.nodes = graph.nodes().size();
+            row.components = graph.report().components;
+            struct Anchor
+            {
+                DVector at{};
+                std::uint64_t since = 0;
+                bool reported = false; // One episode per stall, however long.
+            };
+            std::map<std::uint64_t, Anchor> anchors;
+            std::map<std::uint64_t, std::uint64_t> traced; // BLOOD2_BOT_TRACE: bot -> last traced tick.
+            const auto sightings = session.bot_sightings, shots = session.bot_shots, items = session.bot_item_goals;
+            const auto routes = session.bot_routes, arrivals = session.bot_arrivals;
+            const auto failures = session.bot_route_failures, respawns = session.bot_respawns;
+            for (std::uint64_t t = 0; t < std::uint64_t(seconds) * 60; ++t)
+            {
+                CHECK(tick());
+                for (const auto bot : session.bot_players())
+                {
+                    const auto body = session.bot_body(bot);
+                    const auto* mind = session.bot_mind(bot);
+                    auto& anchor = anchors[bot];
+                    const bool alive = body && mind && mind->stats && mind->stats->health > 0;
+                    if (!alive || mind->visible)
+                    {
+                        anchor = {body ? body->position : DVector{}, t};
+                        continue;
+                    }
+                    const auto d = vector_subtract(body->position, anchor.at);
+                    if (vector_dot(d, d) > 64 * 64)
+                    {
+                        anchor = {body->position, t};
+                        continue;
+                    }
+                    if (t - anchor.since >= 600 && !anchor.reported)
+                    {
+                        ++row.stuck;
+                        std::vector<std::uint32_t> route;
+                        std::size_t next = 0;
+                        session.bot_route(bot, route, next);
+                        const auto node = graph.nearest(body->position);
+                        std::cout << "  " << map << " stuck bot " << bot << " t " << t / 60 << " at "
+                                  << body->position.x << ',' << body->position.y << ',' << body->position.z
+                                  << (body->standing ? " standing" : " air") << " health " << mind->stats->health
+                                  << (mind->item ? " item" : "") << (mind->target ? " target" : "")
+                                  << (mind->chasing ? " chasing" : "") << " goal " << mind->goal.x << ','
+                                  << mind->goal.y << ',' << mind->goal.z << " route " << next << '/'
+                                  << route.size() << " node "
+                                  << (node == UINT32_MAX ? std::string("none")
+                                                         : std::to_string(node) + " component " +
+                                                               std::to_string(graph.nodes()[node].component))
+                                  << '\n';
+                        anchor.reported = true;
+                        if (std::getenv("BLOOD2_BOT_TRACE"))
+                            traced[bot] = t + 300;
+                    }
+                    if (anchor.reported)
+                        row.longest = std::max(row.longest, (t - anchor.since) / 60.0);
+                }
+                for (const auto& [bot, until] : traced)
+                {
+                    if (t > until || t % 15)
+                        continue;
+                    const auto body = session.bot_body(bot);
+                    const auto* mind = session.bot_mind(bot);
+                    std::vector<std::uint32_t> route;
+                    std::size_t next = 0;
+                    session.bot_route(bot, route, next);
+                    if (!body || !mind)
+                        continue;
+                    std::cout << "    trace bot " << bot << " t " << t / 60.0 << " at " << body->position.x << ','
+                              << body->position.y << ',' << body->position.z << " vel " << body->velocity.x << ','
+                              << body->velocity.y << ',' << body->velocity.z << (body->standing ? " standing" : " air")
+                              << " route " << next << '/' << route.size();
+                    if (next < route.size())
+                    {
+                        const auto& p = graph.nodes()[route[next]].position;
+                        std::cout << " -> " << p.x << ',' << p.y << ',' << p.z;
+                    }
+                    std::cout << (mind->item ? " item" : "") << (mind->target ? " target" : "")
+                              << (mind->visible ? " visible" : "") << " routes " << session.bot_routes << " replans "
+                              << session.bot_replans << " failures " << session.bot_route_failures << " escapes "
+                              << session.bot_escapes << '\n';
+                }
+            }
+            // Stalls still open at the end are already included above.
+            for (const auto id : session.game().objects.snapshot())
+                if (const auto* record = session.game().objects.get(id);
+                    const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr)
+                    row.frags += std::max(0, player->m_Frags);
+            row.respawns = session.bot_respawns - respawns;
+            row.sightings = session.bot_sightings - sightings;
+            row.shots = session.bot_shots - shots;
+            row.items = session.bot_item_goals - items;
+            row.routes = session.bot_routes - routes;
+            row.arrivals = session.bot_arrivals - arrivals;
+            row.route_failures = session.bot_route_failures - failures;
+            row.wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
+            const bool passed = clean && row.nodes && session.bot_failures == 0 && session.movement_failures == 0 &&
+                                session.control_failures == 0 && row.stuck <= stuck_limit;
+            if (!passed)
+                std::cout << "  " << map << " FAILED: nodes " << row.nodes << ", bot failures "
+                          << session.bot_failures << ", movement failures " << session.movement_failures
+                          << ", control failures " << session.control_failures << ", clean " << clean << '\n';
+            ok = ok && passed;
+            std::cout << map << ": frags " << row.frags << ", escapes " << session.bot_escapes << ", item approaches "
+                      << session.bot_item_approaches << " (abandoned " << session.bot_items_abandoned << "), stuck "
+                      << row.stuck << " (longest "
+                      << row.longest << " s), " << row.wall << " s wall\n";
+            {
+                const auto& calls = session.game().server.service_calls;
+                const auto count = [&](const char* name)
+                {
+                    const auto found = calls.find(std::string_view(name));
+                    return found == calls.end() ? std::uint64_t(0) : found->second;
+                };
+                std::cout << "  " << map << " strings: CreateString " << count("CreateString")
+                          << ", ReadFromMessageHString " << count("ReadFromMessageHString") << ", live "
+                          << session.game().server.string_count() << '\n';
+            }
+            rows.push_back(row);
+        }
+        std::cout << "\n| Map | Nodes | Components | Frags | Respawns | Sightings | Shots | Items | Routes | Arrivals "
+                     "| Route failures | Stuck | Wall s |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: "
+                     "| ---: | ---: | ---: | ---: |\n";
+        for (const auto& r : rows)
+            std::cout << "| `" << r.map.substr(6) << "` | " << r.nodes << " | " << r.components << " | " << r.frags
+                      << " | " << r.respawns << " | " << r.sightings << " | " << r.shots << " | " << r.items << " | "
+                      << r.routes << " | " << r.arrivals << " | " << r.route_failures << " | " << r.stuck << " | "
+                      << std::lround(r.wall) << " |\n";
+        std::cout << "Bot soak: " << rows.size() << " maps, " << bots << " bots, " << seconds << " s each "
+                  << (ok ? "passed" : "FAILED") << '\n';
+        return ok;
+    }
+    // Diagnostic (not a CTest case): what a box at a point overlaps on a map, in the
+    // primary world and in the replicated object scene, plus the floor below it.
+    bool probe(const char* data, const char* world, DVector at, DVector half)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, world, GAMETYPE_BLOODBATH, error, rules));
+        CHECK(session.tick(error));
+        auto& game = const_cast<GameSession&>(session.game());
+        ClientWorld replica;
+        NetworkCollisionReceiver receiver;
+        ClientWorldFrame frame;
+        frame.world = 1;
+        frame.sequence = 1;
+        CHECK(replica.begin(1) && receiver.begin(1, game.world, error));
+        CHECK(capture_client_objects(game, frame, error, true) && replica.apply(std::move(frame), error) &&
+              receiver.receive(replica, error));
+        const auto& scene = receiver.world();
+        CollisionHit primary;
+        const auto pq = scene.frame().primary->sweep(at, at, half, primary);
+        std::cout << "primary: " << (pq == CollisionQuery::Hit ? "hit" : "miss") << " start_solid "
+                  << primary.start_solid << " penetration " << primary.penetration << " normal " << primary.normal.x
+                  << ',' << primary.normal.y << ',' << primary.normal.z << " polygon " << primary.polygon << '\n';
+        for (const auto& object : scene.frame().objects)
+        {
+            const auto& d = object.dimensions;
+            const auto& p = object.position;
+            if (std::abs(at.x - p.x) > d.x + half.x || std::abs(at.y - p.y) > d.y + half.y ||
+                std::abs(at.z - p.z) > d.z + half.z)
+                continue;
+            std::cout << "object " << object.id.slot << " type " << object.type << " at " << p.x << ',' << p.y << ','
+                      << p.z << " dims " << d.x << ',' << d.y << ',' << d.z << " flags " << std::hex << object.flags
+                      << std::dec << (object.world_model ? " world_model" : "") << (object.container ? " container" : "")
+                      << '\n';
+        }
+        const ClientObjectId nobody{scene.frame().world, {}};
+        ClientCollisionHit hit;
+        const auto sq = scene.sweep(nobody, at, at, half, hit);
+        std::cout << "scene: " << (sq == CollisionQuery::Hit ? "hit" : "miss") << " start_solid " << hit.start_solid
+                  << " object " << hit.object.slot << " penetration " << hit.penetration << '\n';
+        CollisionHit floor;
+        const DVector below{at.x, at.y - 400, at.z};
+        if (scene.frame().primary->sweep(at, below, {}, floor) == CollisionQuery::Hit)
+            std::cout << "primary floor (ray) at y " << floor.point.y << '\n';
+        ClientSegmentHit ray;
+        if (scene.intersect(at, below, nobody, ray) == SegmentResult::Hit)
+            std::cout << "scene floor (ray) at y " << ray.point.y << " object " << ray.object.slot << '\n';
+        return true;
+    }
+    // Diagnostic (not a CTest case): roam bots on a map and report where they stall.
+    bool roam(const char* data, const char* world, unsigned seconds, unsigned bots)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = bots;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, world, GAMETYPE_BLOODBATH, error, rules));
+        std::map<std::uint64_t, std::pair<std::uint64_t, DVector>> last;
+        std::uint64_t replans = 0;
+        for (unsigned tick = 0; tick < seconds * 60; ++tick)
+        {
+            // The steered edge of each routing bot, remembered for the next replan.
+            for (const auto bot : session.bot_players())
+            {
+                std::vector<std::uint32_t> route;
+                std::size_t next = 0;
+                const auto body = session.bot_position(bot);
+                if (body && session.bot_route(bot, route, next) && next < route.size())
+                    last[bot] = {next ? route[next - 1] * 1000003ull + route[next] : route[next], *body};
+            }
+            CHECK(session.tick(error));
+            for (const auto& warning : session.take_warnings())
+                std::cout << "warning: " << warning << '\n';
+            // BLOOD2_BOT_TRACE: the first bot's route twice a second.
+            if (std::getenv("BLOOD2_BOT_TRACE") && tick % 30 == 0 && !session.bot_players().empty())
+            {
+                const auto bot = session.bot_players().front();
+                std::vector<std::uint32_t> route;
+                std::size_t next = 0;
+                const auto body = session.bot_body(bot);
+                const auto* mind = session.bot_mind(bot);
+                if (body && mind && session.bot_route(bot, route, next))
+                {
+                    std::cout << "  t " << tick / 60.f << " at " << body->position.x << ',' << body->position.y << ','
+                              << body->position.z << (body->standing ? " standing" : " air") << " route " << next
+                              << '/' << route.size();
+                    if (next < route.size())
+                    {
+                        const auto& p = session.bot_navigation().nodes()[route[next]].position;
+                        std::cout << " -> " << p.x << ',' << p.y << ',' << p.z;
+                    }
+                    std::cout << " routes " << session.bot_routes << (mind->item ? " item" : "")
+                              << (mind->target ? " target" : "") << '\n';
+                }
+            }
+            if (session.bot_replans != replans)
+            {
+                replans = session.bot_replans;
+                const auto& graph = session.bot_navigation();
+                for (const auto& [bot, value] : last)
+                {
+                    const auto from = std::uint32_t(value.first / 1000003ull);
+                    const auto to = std::uint32_t(value.first % 1000003ull);
+                    const auto* edge = from < graph.nodes().size() ? graph.edge(from, to) : nullptr;
+                    if (!edge)
+                        continue;
+                    const auto& a = graph.nodes()[from].position;
+                    const auto& b = graph.nodes()[to].position;
+                    std::cout << "replan near bot " << bot << " at " << value.second.x << ',' << value.second.y << ','
+                              << value.second.z << " edge " << int(edge->kind) << ' ' << a.x << ',' << a.y << ','
+                              << a.z << " -> " << b.x << ',' << b.y << ',' << b.z << '\n';
+                }
+            }
+        }
+        // Volumes and world models around each stalled bot.
+        ClientWorldFrame frame;
+        CHECK(capture_client_objects(const_cast<GameSession&>(session.game()), frame, error, true));
+        for (const auto& [bot, value] : last)
+            for (const auto& object : frame.objects)
+            {
+                const auto& c = object.collision;
+                const auto& d = c.motion.dimensions;
+                const auto& p = object.pose.position;
+                if (!c.enabled || !(c.world_model || c.container) || std::abs(value.second.x - p.x) > d.x + 64 ||
+                    std::abs(value.second.y - p.y) > d.y + 64 || std::abs(value.second.z - p.z) > d.z + 64)
+                    continue;
+                std::cout << "  near bot " << bot << ": "
+                          << (object.world_model_index < session.game().world.models.size()
+                                  ? session.game().world.models[object.world_model_index].name
+                                  : std::string("?"))
+                          << (c.container ? " container" : "") << (c.volume_brush ? " volume" : "") << " code "
+                          << (c.environment ? int(c.environment->code) : -1) << " flags " << std::hex << object.flags
+                          << std::dec << '\n';
+            }
+        {
+            ClientWorldFrame items;
+            CHECK(capture_client_objects(const_cast<GameSession&>(session.game()), items, error, true));
+            unsigned known = 0, shown = 0, named = 0;
+            for (const auto& object : items.objects)
+            {
+                named += !object.filename.empty();
+                if (bot_item(object.filename).item != BotItem::None)
+                {
+                    ++known;
+                    shown += (object.flags & FLAG_VISIBLE) != 0;
+                }
+            }
+            std::cout << "items: " << known << " pickups (" << shown << " shown), " << named << " of "
+                      << items.objects.size() << " objects named\n";
+            for (const auto bot : session.bot_players())
+                if (const auto* mind = session.bot_mind(bot))
+                {
+                    std::cout << "  bot " << bot << " roster " << mind->roster.size();
+                    if (mind->stats)
+                    {
+                        std::cout << " health " << mind->stats->health << " armor " << mind->stats->armor
+                                  << " slots";
+                        for (const auto type : mind->stats->weapon_slots)
+                            std::cout << ' ' << int(type);
+                    }
+                    else
+                        std::cout << " no stats";
+                    std::cout << (mind->target ? " target" : "") << (mind->item ? " item" : "");
+                    if (const auto at = session.bot_position(bot))
+                    {
+                        const auto node = session.bot_navigation().nearest(*at);
+                        std::cout << " at " << at->x << ',' << at->y << ',' << at->z << " component "
+                                  << (node == UINT32_MAX ? -1 : int(session.bot_navigation().nodes()[node].component));
+                    }
+                    std::cout << '\n';
+                }
+        }
+        int frags = 0, deaths = 0;
+        for (const auto id : session.game().objects.snapshot())
+            if (const auto* record = session.game().objects.get(id);
+                const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr)
+            {
+                frags += player->m_Frags;
+                deaths += int(player->deaths);
+            }
+        std::cout << "combat: sightings " << session.bot_sightings << ", shots " << session.bot_shots << ", switches "
+                  << session.bot_weapon_switches << ", item goals " << session.bot_item_goals << ", chases "
+                  << session.bot_chases << ", respawns " << session.bot_respawns << ", frags " << frags
+                  << ", deaths " << deaths << ", weapon frames " << session.bot_weapon_frames << '\n';
+        std::cout << "time: bots " << session.bot_seconds << " s (think " << session.bot_think_seconds << " s), step "
+                  << session.step_seconds << " s (players " << session.player_seconds << " s) for " << seconds
+                  << " simulated s\n";
+        const auto& report = session.bot_navigation().report();
+        std::cout << world << ": nodes " << session.bot_navigation().nodes().size() << ", build " << report.seconds
+                  << " s, routes " << session.bot_routes << ", arrivals " << session.bot_arrivals << ", replans "
+                  << session.bot_replans << ", route failures " << session.bot_route_failures << ", probes "
+                  << session.bot_edge_probes << " (rejected " << session.bot_edge_rejections << "), blocked "
+                  << session.bot_blocked_edges << ", obstacles " << session.bot_navigation_obstacles << ", failures "
+                  << session.bot_failures << '\n';
+        return true;
+    }
+} // namespace
+int main(int argc, char** argv)
+{
+    if (argc == 2 && std::string_view(argv[1]) == "profiles")
+        return profiles() ? 0 : 1;
+    if ((argc == 5 || argc == 6) && std::string_view(argv[1]) == "roam")
+        return roam(argv[2], argv[3], unsigned(std::atoi(argv[4])), argc == 6 ? unsigned(std::atoi(argv[5])) : 6)
+                   ? 0
+                   : 1;
+    // soak <data> [seconds=300] [bots=6] [stuck limit per map=0] [map filter]
+    if (argc >= 3 && argc <= 7 && std::string_view(argv[1]) == "soak")
+        return soak(argv[2], argc > 3 ? unsigned(std::atoi(argv[3])) : 300, argc > 4 ? unsigned(std::atoi(argv[4])) : 6,
+                    argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? argv[6] : nullptr)
+                   ? 0
+                   : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "match") // Diagnostic: the B3 match alone.
+        return match(argv[2]) ? 0 : 1;
+    if (argc == 10 && std::string_view(argv[1]) == "probe") // probe <data> <world> x y z hx hy hz
+        return probe(argv[2], argv[3], {float(std::atof(argv[4])), float(std::atof(argv[5])), float(std::atof(argv[6]))},
+                     {float(std::atof(argv[7])), float(std::atof(argv[8])), float(std::atof(argv[9]))})
+                   ? 0
+                   : 1;
+    if (argc == 2 && std::string_view(argv[1]) == "strings")
+        return strings() ? 0 : 1;
+    if (argc == 2 && std::string_view(argv[1]) == "brain")
+        return brain() ? 0 : 1;
+    return argc == 2 && run(argv[1]) && cache(argv[1]) && match(argv[1]) && rotation(argv[1]) ? 0 : 1;
+}

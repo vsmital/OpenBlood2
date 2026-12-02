@@ -32,6 +32,13 @@ namespace OpenBlood2
         Leave,
         LeaveOrSlide
     };
+    // A read-only copy of one indexed triangle, wound toward its plane's empty side.
+    struct CollisionTriangle
+    {
+        std::array<DVector, 3> points{};
+        std::uint32_t polygon = UINT32_MAX;
+        std::uint16_t texture_flags = 0;
+    };
     enum class CollisionQuery
     {
         Invalid,
@@ -77,6 +84,11 @@ namespace OpenBlood2
         std::size_t nodes() const
         {
             return nodes_.size();
+        }
+        CollisionTriangle triangle(std::size_t index) const
+        {
+            const auto& t = triangles_.at(index);
+            return {t.points, t.polygon, t.texture_flags};
         }
         // Diagnostic work since build/clear, including body-placement queries.
         // Like the collision index's transforms, access is simulation-thread only.

@@ -59,6 +59,36 @@ session on Back, one server per process, Esc/B canceling active text fields firs
 released play keys, the reserved gameplay port, UTF-8-safe host names and the
 dedicated server's `--no-lan`.
 
+[Multiplayer bots](Documentation/contracts/bot_contracts.md) (lots B1–B4, `--bots N`) are in-process
+headless clients owned by ServerSession: admitted through `join`, they send only
+movement reports, commands and weapon frames and read only what a peer receives,
+using their own `NetworkMovement` over a shared 20 Hz collision replica built from
+the remote-client snapshot capture. Preserve one CMoveMgr integration, no bot-only
+rules, rejoin after rotation, humans replacing bots when the server is full,
+isolated bot failures and no bots outside network games. Lot B2's `NavigationGraph`
+(engine) is generated per world on a worker thread over copies of the primary
+geometry plus the static solid world models; bots roam it by inputs only. Preserve
+the original steep rule (`n.x + n.z > n.y`, no nodes), the stair-rule step,
+deterministic bounded generation, real-movement proofs of jump/drop edges before
+use, blocked failed edges and per-bot draws kept off game RNG sequences. Graphs are
+cached in the user directory (`cache/navigation/<key>.b2nav`) under a SHA-256 of
+every generation input: raise `navigation_generator_version` with any change to
+generation output, and keep refused files regenerated, never partly used. Roaming uses
+strongly connected regions (drops are one-way); only an off-graph or dead-end bot walks
+directly. The all-maps soak (`soak` mode, `-DBLOOD2_BOT_SOAK=ON`) fails on any bot
+warning or more than 5 stalls per map; it found server bugs that hit humans too: session
+strings are reused after a 16,384-release quarantine, an embedded network spawn takes
+the next-marker retry, and an eye-blocked shot keeps its spread direction. Lot B3's
+brain (`bot_think.cpp`, tables in `bot_brain.cpp`, `--bot-skill 1..5`) reads only
+the roster, private stats/loadout, the bot snapshot replica and its own sight rays;
+preserve no wallhacks, weapon data from the original definitions and inputs-only
+output. Lot B4 adds host-page `Bots`/`Bot skill` rows, host pause-menu add/remove
+and a kept bot count: network admission uses `evict_bot` (keeps the count, the bot
+returns when a slot is free within `set_bot_capacity`), only `remove_bot` lowers
+it, and LAN offers count humans only. Team and CTF goals are later lots. Keep `runtime_properties` on
+every lambda-built property list in `registration.cpp`: without it, MSVC 19.44
+leaves some ClassInfo records zeroed and no server session can start.
+
 The [desktop third-person camera](Documentation/contracts/camera_contracts.md) adds a rebindable C toggle,
 actual player/held models and centred aim convergence. Preserve unchanged eye/shot/movement state,
 special-camera priority, temporary first-person zoom/tight-space fallback and the XR refusal.

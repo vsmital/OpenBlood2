@@ -72,7 +72,8 @@ namespace OpenBlood2
                 port == Net::discovery_port || end < 0 || end > 3 || frags < 0 ||
                 frags > int(MultiplayerRules::frag_limit) || minutes < 0 ||
                 minutes > int(MultiplayerRules::minute_limit) ||
-                flag_value < 0 || flag_value > 1000000 || rotation.size() > 49 ||
+                flag_value < 0 || flag_value > 1000000 || rotation.size() > 49 || bots < 0 ||
+                bots > int(MultiplayerRules::bot_limit) || bot_skill < 1 || bot_skill > 5 ||
                 std::any_of(rotation.begin(), rotation.end(), [&](const auto& p)
                             { return std::find(choices.begin(), choices.end(), p) == choices.end(); }))
                 return fail("network.invalid_host", "Choose a valid map, port (not " + std::to_string(Net::discovery_port) +
@@ -83,6 +84,8 @@ namespace OpenBlood2
             next.network_rules = {MatchEnd(end + 1), std::uint32_t(frags), std::uint32_t(minutes),
                                   rotation,          friendly_fire,        negative_team_frags,
                                   only_flag_scores,  use_team_size,        std::uint32_t(flag_value)};
+            next.network_rules.bots = std::uint32_t(bots);
+            next.network_rules.bot_skill = std::uint32_t(bot_skill);
         }
         else
         {

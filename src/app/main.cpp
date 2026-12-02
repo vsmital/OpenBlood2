@@ -1859,6 +1859,8 @@ static int application_main(const OpenBlood2::Options& options)
                      "  --only-flag-scores on|off    CTF scoring option (default off)\n"
                      "  --use-team-size on|off       CTF capture multiplier (default off)\n"
                      "  --flag-value N              CTF capture points (default 5)\n"
+                     "  --bots N            Host server-hosted opponents, 0..15 (default 0)\n"
+                     "  --bot-skill N       Host bot skill, 1 (easy) .. 5 (hard) (default 3)\n"
                      "  --end RULE          Host end rule: frags, time, either, never\n"
                      "  --frag-limit N      Host frag threshold (default 25)\n"
                      "  --time-limit N      Host minutes (default 15)\n"

@@ -11,6 +11,7 @@ namespace OpenBlood2
         std::array<char, 256> address{"127.0.0.1:27888"};
         int character = 0, team = 0, mode = 0, map = 0, port = 27888;
         int end = 0, frags = 25, minutes = 15, flag_value = 5;
+        int bots = 0, bot_skill = 3; // Server-hosted opponents (0..15) and their skill (1..5).
         bool friendly_fire = true, negative_team_frags = true, only_flag_scores = false, use_team_size = false;
         std::vector<std::string> maps, rotation;
         bool load(const Resources&, const Config&, std::string& error);

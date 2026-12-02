@@ -70,6 +70,7 @@ add_library(engine_core STATIC
     src/engine/view_arms.cpp
     src/engine/model_store.cpp
     src/engine/collision.cpp
+    src/engine/navigation.cpp
     src/engine/visibility.cpp
     src/engine/container.cpp
     src/engine/world_model.cpp

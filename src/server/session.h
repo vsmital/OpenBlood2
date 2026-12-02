@@ -1,4 +1,7 @@
 #pragma once
+#include "client/network_collision.h"
+#include "client/world.h"
+#include "engine/navigation.h"
 #include "engine/multiplayer_rules.h"
 #include "game/server_adapter.h"
 #include "net/admission.h"
@@ -12,19 +15,31 @@
 #include "net/world_snapshot.h"
 #include "server/clock.h"
 #include <deque>
+#include <future>
+#include <memory>
+#include <optional>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace OpenBlood2
 {
+    struct Bot;
+    struct BotIntent;
+    struct BotNavigationJob;
+    struct BotMind;
     // Dedicated simulation owner. The current shared GameSession storage is
     // transitional until the client replica owns all presentation state.
     class ServerSession
     {
       public:
+        ServerSession(); // Out of line: bots_ holds an incomplete type here.
         ~ServerSession();
+        ServerSession(const ServerSession&) = delete;
+        ServerSession& operator=(const ServerSession&) = delete;
         bool start(const Config&, std::string_view world, unsigned mode, std::string& error,
                    const MultiplayerRules& rules = {});
         bool tick(std::string& error);
@@ -104,6 +119,76 @@ namespace OpenBlood2
         std::uint64_t private_events = 0, subsumed_events = 0;
         bool leave(std::uint64_t player);
         bool clear_players();
+        // Bots: in-process headless clients admitted through join() and driven
+        // through the same queues as peers, once per tick before the simulation.
+        // They follow every player rule, survive rotation (rejoining the new
+        // world) and are isolated like a failing player. Only network games.
+        bool add_bot(std::string& error, std::uint64_t* player = nullptr);
+        // Removes the newest bot, e.g. to make room for an admitted human.
+        // An explicit removal (host menu) also lowers the kept bot count.
+        bool remove_bot(std::string& error);
+        // Network admission: frees a slot for a human but keeps the bot count, so the
+        // bot returns when a slot is free again.
+        bool evict_bot(std::string& error);
+        // Bots never fill beyond the listener's player capacity (16 until set).
+        void set_bot_capacity(unsigned capacity)
+        {
+            bot_capacity_ = capacity;
+        }
+        std::size_t bot_target() const
+        {
+            return bot_target_;
+        }
+        std::uint64_t bot_refills = 0;
+        std::size_t bot_count() const
+        {
+            return bots_.size();
+        }
+        bool is_bot(std::uint64_t player) const;
+        std::vector<std::uint64_t> bot_players() const;
+        std::vector<std::string> bot_names() const; // Profile names, admission order.
+        bool set_bot_intent(std::uint64_t player, const BotIntent&);
+        // Ordered like a client command; sent once the bot's movement is ready.
+        bool queue_bot_command(std::uint64_t player, const Net::CommandAction&);
+        std::uint64_t bot_reports = 0, bot_weapon_frames = 0, bot_commands = 0, bot_respawn_requests = 0;
+        std::uint64_t bot_respawns = 0, bot_failures = 0, bot_collision_frames = 0, bot_prediction_holds = 0;
+        // Navigation (lot B2): one graph per world and agent, generated from the
+        // bot collision replica's primary world once a bot's movement is ready.
+        const NavigationGraph& bot_navigation() const
+        {
+            return bot_navigation_;
+        }
+        // Route a bot to the node nearest `goal`; false when it is unreachable or
+        // the graph is not ready. Roaming bots pick their own reachable goals.
+        bool set_bot_destination(std::uint64_t player, DVector goal);
+        bool set_bot_roaming(std::uint64_t player, bool roam);
+        // The bot's predicted body center, if its movement is ready.
+        std::optional<DVector> bot_position(std::uint64_t player) const;
+        std::optional<ClientMotionState> bot_body(std::uint64_t player) const;
+        bool bot_routing(std::uint64_t player) const;
+        // The brain's memory (B3), for diagnostics and tests.
+        const BotMind* bot_mind(std::uint64_t player) const;
+        // The bot's current route (graph nodes) and the index it steers to.
+        bool bot_route(std::uint64_t player, std::vector<std::uint32_t>& nodes, std::size_t& next) const;
+        std::uint64_t bot_navigation_builds = 0, bot_navigation_failures = 0, bot_routes = 0, bot_arrivals = 0;
+        std::uint64_t bot_replans = 0, bot_route_failures = 0, bot_jumps = 0, bot_blocked_edges = 0;
+        std::uint64_t bot_edge_probes = 0, bot_edge_rejections = 0, bot_navigation_obstacles = 0;
+        // Navigation cache (user directory cache/navigation): graphs loaded, written,
+        // and cache files refused or not written (the graph is then generated).
+        std::uint64_t bot_navigation_cache_loads = 0, bot_navigation_cache_writes = 0;
+        std::uint64_t bot_navigation_cache_failures = 0;
+        // On by default; off generates every graph and leaves the directory untouched.
+        void set_bot_navigation_cache(bool enabled)
+        {
+            bot_navigation_cache_ = enabled;
+        }
+        // Brain (lot B3).
+        std::uint64_t bot_sightings = 0, bot_shots = 0, bot_weapon_switches = 0, bot_item_goals = 0, bot_chases = 0;
+        std::uint64_t bot_escapes = 0, bot_item_approaches = 0, bot_items_abandoned = 0;
+        // Diagnostic wall time: the bot pump and the simulation step of every tick.
+        double bot_seconds = 0, step_seconds = 0, bot_think_seconds = 0, player_seconds = 0;
+        // Dead bots request USE after this many ticks, then once per second.
+        static constexpr unsigned bot_respawn_ticks = 60;
         std::size_t player_count() const
         {
             return players_.size();
@@ -240,5 +325,42 @@ namespace OpenBlood2
         bool apply_weapon_frame(Player&, const Net::WeaponFrame&, std::string& error);
         bool advance_player(Player&, double seconds, std::string& error);
         bool replay_movement(Player&, const Net::MovementReport&, std::string& error);
+        // Shared bot collision replica, refreshed at the 20 Hz snapshot rate
+        // from the same capture remote clients receive. Declared before bots_:
+        // each bot's prediction refers to it.
+        ClientWorld bot_world_;
+        NetworkCollisionReceiver bot_collision_;
+        std::uint64_t bot_collision_world_ = 0, bot_collision_sequence_ = 0, bot_collision_tick_ = 0;
+        NavigationGraph bot_navigation_;
+        // Primary world plus the static solid world models the graph was built against.
+        ClientCollisionWorld bot_static_scene_;
+        std::future<std::shared_ptr<BotNavigationJob>> bot_navigation_job_; // Generation in flight.
+        std::uint64_t bot_navigation_revision_ = 0; // Primary revision last attempted.
+        bool bot_navigation_cache_ = true;
+        std::unordered_set<std::uint32_t> bot_blocked_edges_; // Edges a bot failed, per graph.
+        std::vector<std::vector<std::uint32_t>> bot_components_; // Node lists per strongly connected region.
+        std::vector<std::uint32_t> bot_region_; // Each node's region.
+        std::size_t bot_large_component_ = 0; // Components at least this big are roamed, not escaped.
+        std::unordered_map<std::uint32_t, bool> bot_edge_checks_; // Real-movement probe results.
+        std::vector<std::unique_ptr<Bot>> bots_;
+        std::size_t bot_target_ = 0;
+        unsigned bot_capacity_ = 16;
+        std::uint64_t bot_refill_tick_ = 0;
+        bool spawn_bot(std::string& error, std::uint64_t* player = nullptr);
+        void refill_bots();
+        bool refresh_bot_navigation();
+        bool plan_bot_route(Bot&, std::uint32_t goal);
+        bool probe_bot_edge(const Bot&, std::uint32_t from, const NavigationEdge&);
+        void steer_bot(Bot&, MovementInput&);
+        void think_bot(Bot&, MovementInput&, bool& primary, bool& alternate);
+        void sense_bot(Bot&);
+        void choose_bot_weapon(Bot&, float distance);
+        bool bot_sees(const Bot&, ObjectId target, DVector& point) const;
+        void drive_bot(Bot&, DVector direction, MovementInput&);
+        bool join_bot(Bot&, std::string& error);
+        bool rejoin_bots();
+        bool refresh_bot_collision(std::string& error);
+        bool run_bots(std::string& error);
+        bool run_bot(Bot&, std::string& error);
     };
 } // namespace OpenBlood2

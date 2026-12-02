@@ -1,0 +1,327 @@
+# Multiplayer bots
+
+Requested by the user on 2026-12-01 as an extension of the
+[M9 multiplayer contract](multiplayer_contracts.md). The original Blood 2 ships no
+bots and retail multiplayer maps carry no bot navigation data, so everything here
+is new engine/game code, not a source port. Progress is recorded in the
+[bot report](../implementation/reports/m9_bots.md).
+
+## Decisions
+
+- **A bot is an in-process headless client.** It is admitted through
+  `ServerSession::join` and drives its player only through the values an admitted
+  peer sends: `MovementReport`, `PlayerCommand` and `WeaponFrame`. It consumes the
+  values a peer receives: movement setup, ACK and impulses, private loadout,
+  rotation and level-change events, command and weapon-frame ACKs. No ENet,
+  encoding or ObjectDLL callback is involved, and bots never read or write server
+  objects.
+- **Navigation is generated** from the loaded world (lot B2); no per-map content
+  is required. Optional override files may follow.
+- **Bloodbath first.** Team and CTF behaviour are later lots on the same brain.
+
+## Lots
+
+| Lot | Scope | State |
+| --- | --- | --- |
+| B1 | Headless bot client, bot lifetime in `ServerSession`, `--bots` | Implemented; tests pass on Windows/MSVC |
+| B2 | Generated navigation graph, real-movement edge proofs, route following, roaming | Implemented; tests pass on Windows/MSVC |
+| B3 | Bloodbath brain: sight, aim/fire, weapon choice, fight/chase/item goals, `--bot-skill` | Implemented; tests pass on Windows/MSVC |
+| B4 | Host page bot rows, in-session add/remove, kept bot count, human-only LAN player count | Implemented; server and setup tests pass on Windows/MSVC (graphical client unbuilt there) |
+| — | Team, then CTF goals | Later |
+
+## B1 headless bot client
+
+`ServerSession` owns the bots (`src/server/bots.{h,cpp}`) because the bot needs the
+session's private seam, not because it may touch game state. Each `Bot` owns a
+`NetworkMovement`: the same CMoveMgr prediction a remote client runs, over one
+collision replica shared by all bots.
+
+- **Collision replica.** `capture_client_objects` (the remote-client snapshot
+  capture), then `ClientWorld`, then `NetworkCollisionReceiver`, the exact
+  reception path of a remote client without encoding. It refreshes on world
+  change and every third tick, the 20 Hz snapshot cadence humans receive.
+- **Per tick, before `update_match` and the simulation step** (peer input arrives
+  through the network pump before a tick), in ServerNetwork's order:
+  1. Skip while the original first update is pending.
+  2. Read the movement setup and impulses, publish the loadout, then drain private
+     events and command ACKs.
+  3. Feed the ACK, setup and impulses to the prediction, like a NetworkClient pump.
+  4. Run one `NetworkMovement::update` at `NetworkInput::step`.
+  5. Queue a weapon frame (current-force loadout, inside the ACK window), then the
+     movement report, then ordered commands.
+- **Respawn.** A bot whose private loadout reports death requests USE after one
+  second, then once per second. Slow death keeps the loadout alive, so the bot
+  waits for the original confirmation like an idle human. Slow-death rescue is
+  not attempted.
+- **Intent.** `BotIntent` (movement input, optional aim, primary/alternate fire)
+  is the brain's output; B1 keeps it idle. `set_bot_intent` refuses non-finite
+  values and unknown players. `queue_bot_command` is bounded by the client
+  command limit.
+- **Failures.** A refused report, frame or command, a failed prediction beyond the
+  client hold limit, or a server-side player failure removes that bot with a
+  warning (`bot_failures`). The match continues, as for a failing peer.
+- **Lifetime.**
+  - `rules.bots` bots join at start.
+  - Rotation clears all players, then the same bot profiles rejoin the new world
+    at once with fresh identities.
+  - `remove_bot` removes the newest bot.
+  - At Ready, a human who finds the server full replaces bots until a slot is
+    free (after the profile check).
+  - Since B4, evicted bots return when a slot frees up (see B4 below).
+- **Profiles.**
+  - Names follow the original Chosen in character order: `Caleb (bot)`,
+    `Ophelia (bot)`, and so on, then `Caleb (bot 2)` for the second round.
+  - Each bot uses the original absent-B2C attributes and weapons, the automatic
+    team and the default skin.
+  - The wire roster carries no bot flag; the name identifies the bot. A roster
+    bit would need a protocol revision.
+- **Options.**
+  - `--bots N` (0–15) is a `MultiplayerRules` match option, shared by the
+    dedicated server and the app's `--host`.
+  - The dedicated server requires `--bots` below `--max-players`, so one slot
+    always stays for a human.
+  - The host listens for 16 players, so its own client always fits.
+- **Libraries.** `network_collision.cpp` and `network_movement.cpp` form
+  `blood2_client_control` (device-free). Both `blood2_client_network` and
+  `blood2_server_runtime` link it.
+
+Preserve:
+- the single CMoveMgr integration (the bot's is its client one; the server only
+  replays);
+- no bot-only rules or authority;
+- no bots in solo or non-network game types;
+- unstarted bot audio/effect streams;
+- source RNG sequences (B1 draws none);
+- isolation of a failing bot.
+
+## B2 navigation
+
+`NavigationGraph` (`src/engine/navigation.{h,cpp}`, engine code with no ObjectDLL
+dependency) is a waypoint graph generated from the loaded world. No per-map data
+file is read; generated graphs are cached in the user directory (below).
+
+- **Agent.** The graph is built for one body, taken from the first ready standing
+  bot:
+  - half extents: the largest of the setup, the predicted body and its replicated
+    collider, plus 0.5;
+  - step: the stair rule's half body height, as in `ClientCollisionWorld::predict`;
+  - jump rise: `jump_speed² / 2g`;
+  - drop limit: 320;
+  - flight values: CMoveMgr gravity, jump impulse and running speed
+    (`move_speed * 1.5`).
+- **Geometry.**
+  - Nodes sample only the primary world's walkable triangles (`normal.y >= .5`) on
+    a grid one body wide (at least 32 units).
+  - Each node is a standing body dropped from one step above the sample, so a
+    stair tread narrower than the body keeps the node it rests on.
+  - The original CMoveMgr "steep" ground (`normal.x + normal.z > normal.y`, a
+    directional quirk that refuses jumps and pushes the body down) holds no node.
+  - Every body sweep also tests the static solid world models: solid, not a
+    container, volume, attachment or dynamic body, in their pose at generation.
+    Fences and grates block; doors count as they stand then.
+- **Edges.** Each edge goes to a neighbouring cell. The second ring of cells is
+  used only for jumps and drops, because a ledge face leaves a band about one body
+  wide with no node. An edge is accepted by body sweeps:
+  - **Walk:** a supported straight segment (level ground, ramps), or a lift of one
+    step, a crossing and a landing (stairs).
+  - **Jump:** a rise above the step that a lift of the jump height clears.
+  - **Drop:** a fall deeper than the step and at most the drop limit.
+  - Jumps and drops must also survive a 60 Hz flight with CMoveMgr's impulse,
+    gravity and air control (drag 15, steering toward the target).
+- **Bounds and determinism.** Generation is deterministic for the same geometry and
+  agent, and bounded by node, edge and probe limits. Exceeding a limit keeps no
+  partial graph. Weakly connected components are recorded per node.
+- **Runtime proofs.** Before a bot relies on a route, each jump or drop edge on it
+  is flown once with the real client movement: a scratch `ClientCollisionWorld`
+  holding the primary world, the static obstacles and a copy of the bot's collider,
+  and a `NetworkMovement` fed the bot's own setup at the start node. A failed edge
+  is blocked for the rest of that graph and the route is replanned. Results are
+  cached per edge. Walk edges are trusted: the generator replicates the stair rule.
+- **Generation thread.** The graph is generated on a worker thread over copies of
+  the primary geometry and the obstacle scene, so a map start never stalls the
+  60 Hz tick. Bots stand until the graph arrives. A result for a replaced world is
+  discarded. A failed build is reported once.
+- **Cache.** A built graph is stored in the user directory under
+  `cache/navigation/<key>.b2nav` and reused by later sessions on the same inputs:
+  - The key is a SHA-256 over everything generation reads: the generator version
+    (`navigation_generator_version`), the agent, the limits, every primary
+    triangle (points, polygon, texture flags) in index order, and each static
+    obstacle's pose, dimensions, flags, kind and posed geometry. Object ids are
+    left out. Any change in geometry, body or obstacle pose (a door left open)
+    gives a new key, so a reused graph is the one generation would produce.
+  - The image is little-endian, carries its key and format, and is read on the
+    worker thread with a size bound (`NavigationGraph::image_limit`). It is
+    refused unless the key and format match, the counts fit the limits and the
+    exact size, edge ranges are contiguous in node order, edge targets,
+    kinds and components are in range, positions and costs are finite, and each
+    node's cell matches its position. A refused graph is empty.
+  - A refused or unreadable file is reported once ("Bot navigation cache:
+    refused …"), counted, regenerated and replaced. A failed write is reported and
+    counted; the generated graph is still used. Writes are atomic.
+  - Runtime state stays out of the cache: blocked edges and edge probes start
+    empty for every graph, loaded or generated.
+  - `set_bot_navigation_cache(false)` turns it off. Counters cover loads, writes
+    and failures, also on the dedicated server's stop line. Tests use their own
+    `BLOOD2_USER_DIR`.
+- **Following.**
+  - Steering is ordinary input: forward, run and the yaw toward the next node. An
+    explicit `BotIntent::aim` keeps the view instead.
+  - A node counts as reached within one body width horizontally and one step
+    vertically. A body that fell below a ledge node has not reached it.
+  - A jump edge presses jump while the bot stands at its start node's height.
+  - Stuck means no 4-unit gain in 1.5 s. The steered edge is then blocked and the
+    bot replans from where it stands. The third failure drops the goal.
+- **Roaming.** A bot without a route (and without an enemy or item) roams after a
+  half-second pause. Regions are the graph's strongly connected regions (nodes a
+  bot can reach and come back from; drops are one-way), computed once per graph
+  by an iterative Tarjan pass and never cached. A region of at least an eighth of
+  the largest (or 64 nodes) is large.
+  - In a large region: a random node of that region.
+  - In a small region (a pit or island): a random node of a large region if a
+    route reaches one, else a random node among those reachable from here (a
+    bounded search of at most 4,096 nodes over unblocked edges).
+  - With no node in reach, or at a dead end: the bot walks directly toward one of
+    the three nearest nodes of another region no higher than a jump, jumping when
+    the target is higher than a step or progress stops. It gives up after five
+    seconds without a 4-unit gain and ends on reaching the target's region.
+  - A walk route starts at its second node when the body is within one grid cell
+    and one step of the first (the nearest node can stand behind a rail).
+  - The draws come from a per-bot `std::minstd_rand` seeded by the bot index,
+    never from a game, client or FX sequence.
+- **API.** `set_bot_destination`, `set_bot_roaming`, `bot_position`, `bot_body`,
+  `bot_routing`, `bot_route` and `bot_navigation`. Counters cover builds,
+  failures, routes, arrivals, replans, route failures, jumps, blocked edges,
+  probes, rejections and obstacles. The dedicated server's stop line reports nodes,
+  routes, arrivals and route failures.
+
+Preserve:
+- steering by inputs only (no teleport, no velocity writes, no server objects);
+- one CMoveMgr integration per bot (the edge probes run a separate scratch
+  prediction whose reports go nowhere);
+- the steep rule and the step from the original movement;
+- deterministic generation, and a cache key covering every generation input;
+- `navigation_generator_version` raised with any change to generation output;
+- refused cache files regenerated, never partly used;
+- bounded failures that keep no partial graph;
+- the worker thread touching copies only;
+- bot draws kept off game RNG sequences.
+
+## B3 Bloodbath brain
+
+The brain (`src/server/bot_think.cpp`, tables in `src/server/bot_brain.{h,cpp}`)
+decides what an autonomous bot does each tick. It reads only what a client
+receives, plus its own line-of-sight rays, and writes only client inputs and
+commands. None of its values come from the original game, which ships no bots;
+they are tuning kept in `bot_brain.cpp`.
+
+- **What it reads.**
+  - The private `PlayerRoster` (player to object, team) and `PlayerStats` (health,
+    armor, the weapon type in each slot).
+  - The private `WeaponLoadout`: the held hands' ammunition and whether the bot
+    is alive.
+  - The bot replica of the 20 Hz snapshot: player and pickup models, positions,
+    `FLAG_VISIBLE`.
+  - Item locations come from the snapshot (map knowledge, as a player learns a
+    level). Enemies must be seen.
+- **Sight.**
+  - Checked at 10 Hz.
+  - An enemy is a roster player other than the bot whose object is visible.
+    Team modes skip teammates. Dead players are invisible; a slow-dying player
+    stays a target.
+  - It must lie inside a 160° view (the enemy already fought is tracked all
+    round), within the skill's vision range, and be reachable by a
+    `ClientCollisionWorld::intersect` ray from the eye to its body center or head.
+  - The nearest wins, with a bonus for the current target. The target's velocity
+    is measured between sightings.
+- **Aim and fire.**
+  - Aim tracks the chest, leading projectile weapons by the measured velocity
+    (projectile speed from the original weapon definitions).
+  - Aim noise is resampled about three times a second and grows with target
+    speed. The view turns at the skill's turn rate.
+  - Primary fire waits the skill's reaction time after acquisition. It needs the
+    target in view, in range, loaded hands (or melee) and an aim error inside the
+    target's angular size plus the skill's cone. Alternate fire is unused.
+- **Weapons.**
+  - Every quarter second the best slot by preference and distance band is
+    selected with `CommandKind::WeaponSlot` (at most one switch per 1.5 s,
+    15 % hysteresis).
+  - Splash weapons are discouraged inside their near band.
+  - A client sees only the held hands' ammunition, so a held slot without
+    ammunition is skipped for a minute, until an item is collected or until
+    respawn.
+- **Goals,** decided four times a second:
+  1. **Fight:** an enemy in view. Out of the weapon's band, the bot approaches
+     along the graph while aiming. Inside it, it strafes, keeps the range,
+     closes in with melee, backs off inside a splash band and jumps now and then.
+  2. **Chase:** an enemy seen within six seconds. The bot routes to the last
+     seen place and forgets the enemy there.
+  3. **Item:** the best pickup in the snapshot, valued by need (health, mega
+     health, armor, powerups, weapons not known loaded, ammunition) and divided
+     by distance. Pickups in another graph component are not considered; each
+     pickup no route reaches is skipped for 10 s (any number at once). A failed
+     item plan keeps the route the bot is following. When the route ends short of
+     the pickup (a raised stand, a niche), the bot walks the rest directly for two
+     seconds, jumping if it is higher than a step; a pickup still there is then
+     skipped for 30 s. A pickup counts as collected only when it disappears.
+  4. **Roam:** half the time toward a random pickup (where players meet),
+     otherwise the B2 random node.
+  - Route following moves relative to the aimed view when the bot is fighting.
+- **Skill.** `--bot-skill 1..5` (default 3) is a `MultiplayerRules` option
+  shared by the dedicated server and the app's `--host`. Each level scales
+  reaction (0.85 to 0.2 s), aim noise (0.11 to 0.018 rad), turn rate (3.5 to
+  12 rad/s), fire cone, vision (2,000 to 5,000 units) and awareness (item
+  wanting, jumps, projectile lead).
+- **Draws.** All draws (strafe, aim noise, jumps, roaming) come from the per-bot
+  `std::minstd_rand`.
+- **API and counters.**
+  - `bot_mind(player)` exposes the memory for diagnostics.
+  - Counters: sightings, shots, weapon switches, item goals, chases.
+  - Wall-time diagnostics: `bot_seconds`, `bot_think_seconds`, `step_seconds`,
+    `player_seconds`.
+- **Disabling.** `set_bot_roaming(false)` turns the brain and roaming off; an
+  explicit `BotIntent` then drives the bot.
+
+Preserve:
+- client-visible inputs only (no wallhacks: enemies need a ray; no server-object
+  reads);
+- weapon data from the original definitions;
+- one weapon switch per decision window;
+- per-bot draws kept off game RNG sequences;
+- no alternate fire or item use until a later lot;
+- unchanged rules for humans.
+
+## B4 host controls
+
+- **Host page.**
+  - The desktop BLOODBATH host page adds `Bots [N]` (0–15; arrows or typed like
+    the other numbers) and, with any bots, `Bot skill`: Easy, Fair, Normal, Hard
+    or Expert (levels 1–5, cycled).
+  - `MultiplayerSetup::bots/bot_skill` become `MultiplayerRules::bots/bot_skill`
+    through the same checked `request` the CLI options use. Out-of-range values
+    refuse the request.
+  - The values are not persisted, like the other host fields.
+- **In session.** The host's pause menu shows `Add bot` (while a player slot is
+  free) and `Remove bot` (while bots exist). They act between network pumps, never
+  during a simulation step, and refusals are logged.
+- **Kept bot count.**
+  - `ServerSession` keeps a target count. It is set by the configured bots and by
+    `add_bot`, and lowered only by `remove_bot` (an explicit removal).
+  - Network admission calls `evict_bot` instead, which frees a slot for a human
+    and keeps the target.
+  - A missing bot returns at most once a second while the player count is below
+    the listener's capacity (`set_bot_capacity`, from `ServerNetwork::listen`;
+    16 without a listener). No return happens during a level change.
+  - A returning bot takes the lowest free profile, so it keeps its name and its
+    draw sequence.
+- **LAN offers** count human players only. A joining human replaces a bot, so a
+  server filled with bots never looks full to the browser. Offers stay schema 1;
+  no field was added.
+- **Roster.** Bots stay identified by their `(bot)` name suffix; the wire roster
+  has no bot bit, which would need a protocol revision.
+
+Preserve:
+- one checked request path for CLI and menu;
+- add/remove only at a pump boundary;
+- eviction that keeps the count;
+- returns bounded by capacity and rate;
+- unchanged offer schema.

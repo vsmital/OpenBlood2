@@ -31,7 +31,8 @@ namespace OpenBlood2
 {
     namespace
     {
-        constexpr int resume_option = 0, leave_option = 1, subtitles_option = 2;
+        constexpr int resume_option = 0, leave_option = 1, subtitles_option = 2, add_bot_option = 3,
+                      remove_bot_option = 4;
 
         // CLI sessions can still use the same menu controls if their data is missing the original menu art.
         void draw_network_menu_fallback(Menu& menu, std::string_view title, ImFont* font,
@@ -303,6 +304,14 @@ namespace OpenBlood2
                 else
                     add(leave_option, "network.leave_game", "Leave game");
             }
+            // The host may add or remove server-hosted bots while the game runs.
+            if (ready && !leaving && server && network_game_type(server->mode()))
+            {
+                if (server->player_count() < Net::max_players)
+                    add(add_bot_option, "network.add_bot", "Add bot");
+                if (server->bot_count())
+                    add(remove_bot_option, "network.remove_bot", "Remove bot");
+            }
             if (ready && !leaving)
             {
                 MenuItem item;
@@ -365,6 +374,17 @@ namespace OpenBlood2
                     else if (command.action == MenuAction::MultiplayerOption && command.option == leave_option &&
                              !leave())
                         return failed();
+                    else if (command.action == MenuAction::MultiplayerOption && server &&
+                             (command.option == add_bot_option || command.option == remove_bot_option))
+                    {
+                        // Between network pumps: no simulation step is running.
+                        std::string bot_error;
+                        const bool changed = command.option == add_bot_option ? server->add_bot(bot_error)
+                                                                               : server->remove_bot(bot_error);
+                        if (!changed)
+                            spdlog::warn("Bot change refused: {}", bot_error);
+                        sync_menu();
+                    }
                     else if (command.action == MenuAction::Settings && settings.subtitles != menu.settings.subtitles)
                     {
                         settings.subtitles = menu.settings.subtitles;

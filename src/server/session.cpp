@@ -1,15 +1,18 @@
 #include "server/session.h"
 #include "game/client_replication.h"
+#include "server/bots.h"
 #include "game/game_settings.h"
 #include "game/original/AI_Mgr.h"
 #include "game/original/FlagObjects.h"
 #include "game/world_validation.h"
 #include "net/transport.h"
 #include <algorithm>
+#include <chrono>
 #include <atomic>
 
 namespace OpenBlood2
 {
+    ServerSession::ServerSession() = default;
     ServerSession::~ServerSession()
     {
         clear_players();
@@ -52,8 +55,7 @@ namespace OpenBlood2
             }
         if (!game_.initialize())
         {
-            error = "Cannot bind original server objects";
-            return false;
+            error = "Cannot bind original server objects";            return false;
         }
         game_.server.client_audio = nullptr;
         if (!game_.resources.mount_game(config, error) ||
@@ -72,6 +74,12 @@ namespace OpenBlood2
         if (!load_map(0, error))
             return false;
         started_ = true;
+        for (std::uint32_t i = 0; i < rules.bots; ++i)
+            if (!add_bot(error))
+            {
+                error = "Cannot admit configured bot: " + error;
+                return false;
+            }
         return true;
     }
     bool ServerSession::load_map(std::size_t index, std::string& error)
@@ -154,7 +162,7 @@ namespace OpenBlood2
             return false;
         started_ = true;
         ++rotations;
-        return true;
+        return rejoin_bots();
     }
     void ServerSession::update_match()
     {
@@ -330,9 +338,22 @@ namespace OpenBlood2
             error = "Server world is not started";
             return false;
         }
+        // Bot clients sample and queue their inputs first, as peer input
+        // arrives through the network pump before this tick.
+        const auto bots_started = std::chrono::steady_clock::now();
+        if (!run_bots(error))
+            return false;
+        const auto step_started = std::chrono::steady_clock::now();
+        bot_seconds += std::chrono::duration<double>(step_started - bots_started).count();
         update_match(); // Original server-shell decision precedes this tick's object updates.
         if (!game_.step_server(ServerClock::step, [&](double seconds)
-                               { return advance_players(seconds, error) && apply_controls(error); }))
+                               {
+                                   const auto t0 = std::chrono::steady_clock::now();
+                                   const bool ok = advance_players(seconds, error) && apply_controls(error);
+                                   const auto t1 = std::chrono::steady_clock::now();
+                                   player_seconds += std::chrono::duration<double>(t1 - t0).count();
+                                   return ok;
+                               }))
         {
             if (error.empty())
                 error = "Server simulation failed";
@@ -340,6 +361,7 @@ namespace OpenBlood2
                 error += "\n" + detail;
             return false;
         }
+        step_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - step_started).count();
         for (const auto id : game_.objects.snapshot())
             if (const auto* object = game_.objects.get(id); object && object->life == Life::Alive)
                 if (const auto* ai = dynamic_cast<const AI_Mgr*>(object->game.get());

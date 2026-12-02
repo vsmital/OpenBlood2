@@ -28,6 +28,7 @@ namespace OpenBlood2
         discovery_open_ = lan_discovery && discovery_.open(true, discovery_error, Net::discovery_port, address);
         discovery_offer_.instance = std::uint64_t(Clock::now().time_since_epoch().count()) | 1;
         capacity_ = capacity;
+        session_.set_bot_capacity(capacity);
         clock_started_ = false;
         return true;
     }
@@ -202,10 +203,16 @@ namespace OpenBlood2
                 return reject(Net::Reject::Order);
             if (ready->world != session_.world_id())
                 return reject(Net::Reject::World);
-            if (session_.player_count() >= capacity_)
+            if (session_.player_count() >= capacity_ && !session_.bot_count())
                 return reject(Net::Reject::Capacity);
             if (peer.profile && ready->profile != *peer.profile)
                 return reject(Net::Reject::Player);
+            // Bots hold slots only until a human needs one.
+            while (session_.player_count() >= capacity_ && session_.bot_count())
+                if (!session_.evict_bot(error))
+                    return reject(Net::Reject::Capacity);
+            if (session_.player_count() >= capacity_)
+                return reject(Net::Reject::Capacity);
             peer.profile = ready->profile;
             Net::Joined joined;
             auto entry = ready->profile;
@@ -272,7 +279,8 @@ namespace OpenBlood2
             auto& offer = discovery_offer_;
             offer.port = port();
             offer.mode = std::uint8_t(session_.mode());
-            offer.players = std::uint8_t(session_.player_count());
+            // Humans only: a joining player replaces a bot, so bots never make a game look full.
+            offer.players = std::uint8_t(session_.player_count() - session_.bot_count());
             offer.capacity = std::uint8_t(capacity_);
             offer.world = session_.game().world_path;
             offer.name = server_name;

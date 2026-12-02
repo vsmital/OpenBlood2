@@ -308,7 +308,8 @@ namespace OpenBlood2
                      arg == "--connect" || arg == "--host" || arg == "--port" || arg == "--name" || arg == "--end" ||
                      arg == "--frag-limit" || arg == "--time-limit" || arg == "--map" || arg == "--mode" ||
                      arg == "--team" || arg == "--friendly-fire" || arg == "--negative-team-frags" ||
-                     arg == "--only-flag-scores" || arg == "--use-team-size" || arg == "--flag-value")
+                     arg == "--only-flag-scores" || arg == "--use-team-size" || arg == "--flag-value" ||
+                     arg == "--bots" || arg == "--bot-skill")
             {
                 if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
                 {
@@ -317,7 +318,7 @@ namespace OpenBlood2
                 }
                 if (arg == "--end" || arg == "--frag-limit" || arg == "--time-limit" || arg == "--map" ||
                     arg == "--friendly-fire" || arg == "--negative-team-frags" || arg == "--only-flag-scores" ||
-                    arg == "--use-team-size" || arg == "--flag-value")
+                    arg == "--use-team-size" || arg == "--flag-value" || arg == "--bots" || arg == "--bot-skill")
                 {
                     if (!parse_match_option(arg, args[i], options.network_rules))
                     {

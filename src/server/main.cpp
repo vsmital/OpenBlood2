@@ -52,6 +52,9 @@ int main(int argc, char** argv)
                       << "  --port N         UDP port (default 27888; 0 selects an ephemeral port; not 27889)\n"
                       << "  --no-lan         Do not answer LAN discovery on UDP 27889\n"
                       << "  --max-players N  1..16 (default 16)\n"
+                      << "  --bots N         Server-hosted opponents, below --max-players (default 0); a joining\n"
+                      << "                   player replaces a bot when the server is full\n"
+                      << "  --bot-skill N    Bot skill, 1 (easy) .. 5 (hard) (default 3)\n"
                       << "  --ticks N        Stop after N simulation ticks (0: until SIGINT/SIGTERM)\n";
             return 0;
         }
@@ -81,7 +84,7 @@ int main(int argc, char** argv)
             valid = number(value, limit);
         else if (arg == "--end" || arg == "--frag-limit" || arg == "--time-limit" || arg == "--map" ||
                  arg == "--friendly-fire" || arg == "--negative-team-frags" || arg == "--only-flag-scores" ||
-                 arg == "--use-team-size" || arg == "--flag-value")
+                 arg == "--use-team-size" || arg == "--flag-value" || arg == "--bots" || arg == "--bot-skill")
             valid = parse_match_option(arg, value, rules);
         else if (arg == "--mode")
         {
@@ -101,6 +104,11 @@ int main(int argc, char** argv)
             std::cerr << "Invalid server option: " << arg << '\n';
             return 2;
         }
+    }
+    if (rules.bots >= capacity)
+    {
+        std::cerr << "--bots must leave at least one of --max-players for a human\n";
+        return 2;
     }
     std::string error;
     Config config;
@@ -167,6 +175,14 @@ int main(int argc, char** argv)
               << ", membership_updates=" << network.membership_updates << ", state_updates=" << network.state_updates
               << ", state_drops=" << network.state_drops << ", state_bytes=" << network.state_bytes
               << ", commands_applied=" << session.commands_applied << ", commands_blocked=" << session.commands_blocked
-              << ", commands_ignored=" << session.commands_ignored << ", rotations=" << session.rotations << '\n';
+              << ", commands_ignored=" << session.commands_ignored << ", rotations=" << session.rotations
+              << ", bots=" << session.bot_count() << ", bot_reports=" << session.bot_reports
+              << ", bot_respawns=" << session.bot_respawns << ", bot_failures=" << session.bot_failures
+              << ", bot_nav_nodes=" << session.bot_navigation().nodes().size()
+              << ", bot_nav_cache_loads=" << session.bot_navigation_cache_loads
+              << ", bot_nav_cache_writes=" << session.bot_navigation_cache_writes
+              << ", bot_nav_cache_failures=" << session.bot_navigation_cache_failures
+              << ", bot_routes=" << session.bot_routes << ", bot_arrivals=" << session.bot_arrivals
+              << ", bot_route_failures=" << session.bot_route_failures << '\n';
     return 0;
 }

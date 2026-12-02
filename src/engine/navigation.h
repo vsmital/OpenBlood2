@@ -1,0 +1,155 @@
+#pragma once
+#include "engine/collision.h"
+#include "engine/sha256.h"
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace OpenBlood2
+{
+    // The body a graph is built for: half extents (LithTech dimensions), the
+    // stair rule's step (half the height, like ClientCollisionWorld::predict),
+    // the reachable jump rise (jump_speed^2 / 2g) and the longest accepted drop.
+    // Spacing 0 selects max(32, body width).
+    // With gravity, jump_speed and run (the running land speed) set, jump and drop
+    // edges must also survive a 60 Hz flight of the body: CMoveMgr's jump impulse,
+    // gravity, source drag 15 and full air control steering toward the target.
+    struct NavigationAgent
+    {
+        DVector half{};
+        float step = 0, jump = 0, drop = 320, spacing = 0;
+        float gravity = 0, jump_speed = 0, run = 0;
+        bool operator==(const NavigationAgent&) const = default;
+    };
+    using NavigationSweep = std::function<CollisionQuery(DVector from, DVector to, DVector half, CollisionHit&)>;
+    struct NavigationLimits
+    {
+        std::size_t nodes = 65536, edges = 8 * 65536;
+        std::uint64_t probes = 4000000;
+    };
+    enum class NavigationLink : std::uint8_t
+    {
+        Walk,  // Level, ramp or stair-step travel; usable both ways if both edges exist.
+        Drop,  // A one-way fall deeper than the step and no deeper than the agent's drop.
+        Jump   // A rise above the step that the agent's jump clears.
+    };
+    // A standing body center on walkable primary-world ground.
+    struct NavigationNode
+    {
+        DVector position{};
+        std::uint32_t first = 0, count = 0; // Outgoing edges.
+        std::uint32_t component = 0;
+        std::int32_t cell_x = 0, cell_z = 0;
+    };
+    struct NavigationEdge
+    {
+        std::uint32_t to = 0;
+        NavigationLink kind = NavigationLink::Walk;
+        float cost = 0;
+    };
+    struct NavigationReport
+    {
+        std::uint64_t walkable_triangles = 0, candidates = 0, rejected_standing = 0, probes = 0;
+        std::uint64_t walks = 0, drops = 0, jumps = 0, components = 0, largest_component = 0;
+        double seconds = 0;
+    };
+    // A waypoint graph generated from the primary collision world alone (no world
+    // models, containers or objects). Nodes sample walkable triangles on a grid;
+    // every edge is a box sweep of the agent's body with the player's stair rule.
+    // Generation is deterministic for the same geometry and agent and bounded by
+    // NavigationLimits (exceeding one fails; no partial graph is kept).
+    class NavigationGraph
+    {
+      public:
+        // `sweep` replaces the primary-world body sweep (StartOverlap::Leave, .01 allowed)
+        // when given, e.g. to add static world-model obstacles; nodes still sample
+        // only the primary world's walkable triangles.
+        bool build(const CollisionWorld&, const NavigationAgent&, std::string& error,
+                   const NavigationLimits& limits = {}, const NavigationSweep& sweep = {});
+        void clear();
+        bool empty() const
+        {
+            return nodes_.empty();
+        }
+        const std::vector<NavigationNode>& nodes() const
+        {
+            return nodes_;
+        }
+        const std::vector<NavigationEdge>& edges() const
+        {
+            return edges_;
+        }
+        const NavigationAgent& agent() const
+        {
+            return agent_;
+        }
+        const NavigationReport& report() const
+        {
+            return report_;
+        }
+        // Grid spacing between node samples (0 when empty).
+        float spacing() const
+        {
+            return spacing_;
+        }
+        // Collision revision the graph was generated from (0 when empty).
+        std::uint64_t revision() const
+        {
+            return revision_;
+        }
+        // The closest node to a body center within one cell and one body height,
+        // UINT32_MAX when none.
+        std::uint32_t nearest(DVector position) const;
+        // A* over edge costs; `path` receives node indices from `from` to `to`
+        // inclusive. False when unreachable or invalid.
+        // Edges listed in `blocked` (indices into edges()) are skipped.
+        bool route(std::uint32_t from, std::uint32_t to, std::vector<std::uint32_t>& path,
+                   const std::unordered_set<std::uint32_t>* blocked = nullptr) const;
+        // Outgoing edge from `from` to `to`, nullptr when absent.
+        const NavigationEdge* edge(std::uint32_t from, std::uint32_t to) const;
+
+        // Cache image of a built graph, stamped with the key of its inputs
+        // (navigation_key). Little-endian, independent of host layout.
+        std::vector<std::uint8_t> serialize(const Sha256Digest& key) const;
+        // Replaces the graph with a cache image only when it carries `key` and the
+        // current format, stays within `limits` and is internally consistent (edge
+        // ranges contiguous, targets/components in range, finite positions and
+        // costs). `revision` stamps the loaded graph like build's collision
+        // revision. Any refusal leaves the graph empty.
+        bool deserialize(std::span<const std::uint8_t> image, const Sha256Digest& key, std::uint64_t revision,
+                         std::string& error, const NavigationLimits& limits = {});
+        // The largest image deserialize accepts under `limits`.
+        static std::uint64_t image_limit(const NavigationLimits& limits = {});
+        // True when the graph came from a cache image rather than build.
+        bool loaded() const
+        {
+            return loaded_;
+        }
+
+      private:
+        std::vector<NavigationNode> nodes_;
+        std::vector<NavigationEdge> edges_;
+        std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells_;
+        NavigationAgent agent_;
+        NavigationReport report_;
+        std::uint64_t revision_ = 0;
+        float spacing_ = 0;
+        DVector origin_{};
+        bool loaded_ = false;
+    };
+    // Generator revision: part of every cache key. Raise it whenever build's output
+    // for the same inputs changes, so older cache files are never reused.
+    inline constexpr std::uint32_t navigation_generator_version = 1;
+    // Starts a cache key over everything build reads: the generator version, the
+    // agent, the limits and every primary triangle (points, polygon, flags) in
+    // index order. Callers add their sweep's extra inputs (static obstacles) with
+    // navigation_hash before finishing it.
+    Sha256 navigation_key(const CollisionWorld&, const NavigationAgent&, const NavigationLimits& = {});
+    void navigation_hash(Sha256&, std::uint64_t);
+    void navigation_hash(Sha256&, float);
+    void navigation_hash(Sha256&, DVector);
+} // namespace OpenBlood2

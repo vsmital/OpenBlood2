@@ -1,0 +1,427 @@
+#include "game/game_settings.h"
+#include "server/bot_brain.h"
+#include "server/bots.h"
+#include "server/session.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+// Lot B3: the Bloodbath brain. It reads only client-visible values (roster,
+// private stats and loadout, the bot replica of the 20 Hz snapshot) and its own
+// line-of-sight rays, and writes only the inputs a client sends.
+namespace OpenBlood2
+{
+    namespace
+    {
+        constexpr float tick_seconds = 1.f / 60;
+        float flat(DVector a, DVector b)
+        {
+            return std::hypot(b.x - a.x, b.z - a.z);
+        }
+        DVector unit_flat(DVector from, DVector to)
+        {
+            const float d = flat(from, to);
+            return d > .001f ? DVector{(to.x - from.x) / d, 0, (to.z - from.z) / d} : DVector{};
+        }
+        // Uniform in [-1, 1] from the bot's own generator.
+        float signed_draw(std::minstd_rand& random)
+        {
+            return float(random() % 20001) / 10000.f - 1;
+        }
+    } // namespace
+
+    bool ServerSession::bot_sees(const Bot& bot, ObjectId target, DVector& point) const
+    {
+        const auto* object = bot_world_.get(target);
+        if (!object || !(object->flags & FLAG_VISIBLE) || object->attached)
+            return false;
+        const auto& body = bot.movement.movement().body;
+        const auto& setup = bot.movement.setup();
+        DVector eye = body.position;
+        eye.y += setup.eye_level;
+        const ClientObjectId self{setup.owner.world, setup.owner.object};
+        const float height = object->collision.motion.dimensions.y;
+        // The body center, then the head: a low wall may hide only the legs.
+        for (const float lift : {0.f, height * .7f})
+        {
+            auto to = object->pose.position;
+            to.y += lift;
+            ClientSegmentHit hit;
+            const auto result = bot_collision_.world().intersect(eye, to, self, hit);
+            if (result == SegmentResult::Miss || (result == SegmentResult::Hit && hit.object == target))
+            {
+                point = object->pose.position;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void ServerSession::sense_bot(Bot& bot)
+    {
+        auto& mind = bot.mind;
+        if (ticks_ < mind.next_sight)
+            return;
+        mind.next_sight = ticks_ + 6; // 10 Hz sight checks.
+        const auto skill = bot_skill(rules_.bot_skill);
+        const auto& body = bot.movement.movement().body;
+        const auto self = bot.movement.setup().owner.object;
+        const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
+        DBYTE team = 0;
+        for (const auto& player : mind.roster)
+            if (player.object == self)
+                team = player.team;
+        ObjectId best;
+        DVector best_point{};
+        float best_score = std::numeric_limits<float>::max();
+        for (const auto& player : mind.roster)
+        {
+            if (!player.object || player.object == self || (teams && team && player.team == team))
+                continue;
+            DVector point;
+            if (!bot_sees(bot, player.object, point))
+                continue;
+            const float distance = flat(body.position, point);
+            if (distance > skill.vision)
+                continue;
+            // A 160-degree view; the enemy already fought stays tracked all round.
+            const float bearing = std::atan2(point.x - body.position.x, point.z - body.position.z);
+            if (player.object != mind.target && std::abs(bot_angle(bearing, bot.yaw)) > 1.4f)
+                continue;
+            const float score = distance * (player.object == mind.target ? .6f : 1.f);
+            if (score < best_score)
+            {
+                best_score = score;
+                best = player.object;
+                best_point = point;
+            }
+        }
+        if (!best)
+        {
+            mind.visible = false;
+            return;
+        }
+        const bool same = best == mind.target && mind.visible;
+        if (!same && (best != mind.target || ticks_ > mind.seen_tick + 60))
+        {
+            mind.acquired_tick = ticks_; // The reaction delay starts over.
+            ++bot_sightings;
+        }
+        if (same && ticks_ > mind.seen_tick)
+        {
+            const float seconds = float(ticks_ - mind.seen_tick) * tick_seconds;
+            mind.seen_velocity = vector_scale(vector_subtract(best_point, mind.seen), 1 / seconds);
+        }
+        else if (!same)
+            mind.seen_velocity = {};
+        mind.target = best;
+        mind.seen = best_point;
+        mind.seen_tick = ticks_;
+        mind.visible = true;
+        mind.chasing = false;
+    }
+
+    void ServerSession::choose_bot_weapon(Bot& bot, float distance)
+    {
+        auto& mind = bot.mind;
+        if (!mind.stats || !bot.loadout || !bot.loadout->alive)
+            return;
+        const auto slot = bot.loadout->slot;
+        const auto* current = bot_weapon(bot.loadout->weapons[0]);
+        // A client sees only the ammunition of the hands it holds: an empty one is
+        // remembered for a minute (or until an item is collected), then tried again.
+        if (slot < mind.empty_until.size() && current && !current->melee && bot.loadout->ammunition[0] <= 0)
+            mind.empty_until[slot] = ticks_ + 3600;
+        float current_score = current && (slot >= mind.empty_until.size() || mind.empty_until[slot] <= ticks_)
+                                  ? bot_weapon_score(*current, distance)
+                                  : 0;
+        int best = -1;
+        float best_score = current_score * 1.15f;
+        for (std::size_t i = 0; i < mind.stats->weapon_slots.size(); ++i)
+        {
+            const auto* weapon = bot_weapon(mind.stats->weapon_slots[i]);
+            if (!weapon || i == slot || mind.empty_until[i] > ticks_)
+                continue;
+            const float score = bot_weapon_score(*weapon, distance);
+            if (score > best_score)
+            {
+                best_score = score;
+                best = int(i);
+            }
+        }
+        if (best < 0 || ticks_ < mind.switch_tick || bot.commands.size() >= Net::command_queue_limit)
+            return;
+        bot.commands.push_back({Net::CommandKind::WeaponSlot, DBYTE(best), {}});
+        mind.switch_tick = ticks_ + 90;
+        ++bot_weapon_switches;
+    }
+
+    void ServerSession::drive_bot(Bot& bot, DVector direction, MovementInput& input)
+    {
+        // CMoveMgr's own frame: front (sin yaw, cos yaw), right (cos yaw, -sin yaw).
+        const float f = direction.x * std::sin(bot.yaw) + direction.z * std::cos(bot.yaw);
+        const float r = direction.x * std::cos(bot.yaw) - direction.z * std::sin(bot.yaw);
+        input.forward = f > .38f;
+        input.backward = f < -.38f;
+        input.right = r > .38f;
+        input.left = r < -.38f;
+        input.run = true;
+    }
+
+    void ServerSession::think_bot(Bot& bot, MovementInput& input, bool& primary, bool& alternate)
+    {
+        auto& mind = bot.mind;
+        mind.aiming = false;
+        primary = alternate = false;
+        sense_bot(bot);
+        const auto skill = bot_skill(rules_.bot_skill);
+        const auto& body = bot.movement.movement().body;
+        auto eye = body.position;
+        eye.y += bot.movement.setup().eye_level;
+        if (mind.target && !mind.visible && ticks_ > mind.seen_tick + 360)
+        {
+            mind.target = {}; // Forgotten after six unseen seconds.
+            mind.chasing = false;
+        }
+        const float distance = mind.target ? flat(eye, mind.seen) : 0;
+        const auto* weapon = bot.loadout ? bot_weapon(bot.loadout->weapons[0]) : nullptr;
+
+        // Decisions four times a second: weapon, then goal.
+        if (ticks_ >= mind.next_think)
+        {
+            mind.next_think = ticks_ + 15;
+            choose_bot_weapon(bot, mind.visible ? distance : 800);
+            if (mind.item)
+            {
+                const auto* item = bot_world_.get(mind.item);
+                if (!item || !(item->flags & FLAG_VISIBLE))
+                {
+                    // Collected (or taken by someone else): new ammunition may have arrived.
+                    mind.empty_until.fill(0);
+                    mind.item = {};
+                    mind.approach_until = 0;
+                    bot.clear_route();
+                }
+                else if (bot.next >= bot.route.size())
+                {
+                    // The route ended short of the pickup: two seconds of direct
+                    // approach (steer_bot), then it is left alone for 30 s.
+                    if (!mind.approach_until)
+                    {
+                        mind.approach_until = ticks_ + 120;
+                        mind.goal = item->pose.position;
+                        ++bot_item_approaches;
+                    }
+                    else if (ticks_ >= mind.approach_until)
+                    {
+                        mind.ignored.emplace_back(mind.item, ticks_ + 1800);
+                        mind.item = {};
+                        mind.approach_until = 0;
+                        ++bot_items_abandoned;
+                    }
+                }
+            }
+            const float far = weapon ? weapon->far : 1000;
+            if (mind.visible)
+            {
+                mind.item = {};
+                mind.approach_until = 0;
+                // Out of reach: approach along the graph while aiming; inside the
+                // band the fight moves directly (below).
+                if (distance > far * .9f &&
+                    (bot.next >= bot.route.size() || flat(mind.goal, mind.seen) > 128))
+                {
+                    const auto node = bot_navigation_.nearest(mind.seen);
+                    bot.clear_route();
+                    if (node != UINT32_MAX && plan_bot_route(bot, node))
+                        mind.goal = mind.seen;
+                }
+                else if (distance <= far * .9f)
+                    bot.clear_route();
+            }
+            else if (mind.target)
+            {
+                // Chase the last place the enemy was seen.
+                if (!mind.chasing || (bot.next >= bot.route.size() && flat(body.position, mind.seen) > 48))
+                {
+                    const auto node = bot_navigation_.nearest(mind.seen);
+                    bot.clear_route();
+                    if (node != UINT32_MAX && plan_bot_route(bot, node))
+                    {
+                        if (!mind.chasing)
+                            ++bot_chases;
+                        mind.goal = mind.seen;
+                    }
+                    mind.chasing = true;
+                }
+                if (mind.chasing && bot.next >= bot.route.size() && flat(body.position, mind.seen) <= 48)
+                {
+                    mind.target = {}; // Arrived and nobody here.
+                    mind.chasing = false;
+                }
+            }
+            else if (!mind.item && mind.stats && !bot_navigation_.empty())
+            {
+                // Items: the most valuable reachable pickup the snapshot shows.
+                const float health = mind.stats->health, armor = mind.stats->armor;
+                const float max_health = std::max(1.f, mind.stats->max_health);
+                ObjectId pick;
+                DVector at{};
+                float best = .25f * (1.3f - skill.awareness);
+                std::erase_if(mind.ignored, [&](const auto& entry) { return entry.second <= ticks_; });
+                const auto start = bot_navigation_.nearest(body.position);
+                for (const auto& object : bot_world_.frame().objects)
+                {
+                    if (!(object.flags & FLAG_VISIBLE) || object.attached)
+                        continue;
+                    const auto kind = bot_item(object.filename);
+                    float value = 0;
+                    switch (kind.item)
+                    {
+                        case BotItem::Health:
+                            value = health < max_health ? 3 * (max_health - health) / max_health : 0;
+                            break;
+                        case BotItem::MegaHealth:
+                            value = health < max_health * 1.5f ? 2.5f : 0;
+                            break;
+                        case BotItem::Armor:
+                            value = armor < 100 ? 2.2f * (100 - armor) / 100 : 0;
+                            break;
+                        case BotItem::Powerup:
+                            value = 2 * skill.awareness;
+                            break;
+                        case BotItem::Weapon:
+                        {
+                            // Slots list every weapon carried, loaded or not: only one
+                            // seen loaded is worth little; an empty or missing one is wanted.
+                            const auto& slots = mind.stats->weapon_slots;
+                            const auto found = std::find(slots.begin(), slots.end(), kind.weapon);
+                            const auto slot = std::size_t(found - slots.begin());
+                            const bool loaded = found != slots.end() && mind.empty_until[slot] <= ticks_ &&
+                                                bot.loadout && bot.loadout->slot == slot;
+                            const auto* offered = bot_weapon(kind.weapon);
+                            value = loaded ? .3f : offered ? offered->preference / 3 : .5f;
+                            break;
+                        }
+                        case BotItem::Ammo:
+                            value = .35f;
+                            break;
+                        case BotItem::None:
+                            break;
+                    }
+                    const float d = flat(body.position, object.pose.position);
+                    if (value <= 0 || d > 3000 || std::abs(object.pose.position.y - body.position.y) > 600 ||
+                        std::any_of(mind.ignored.begin(), mind.ignored.end(),
+                                    [&](const auto& entry) { return entry.first == object.id; }))
+                        continue;
+                    // Another graph component is never reachable: skip it without a route search.
+                    if (start != UINT32_MAX)
+                    {
+                        const auto node = bot_navigation_.nearest(object.pose.position);
+                        if (node == UINT32_MAX || bot_navigation_.nodes()[node].component !=
+                                                      bot_navigation_.nodes()[start].component)
+                            continue;
+                    }
+                    value *= .5f + skill.awareness * .5f;
+                    const float score = value / (1 + d / 700);
+                    if (score > best)
+                    {
+                        best = score;
+                        pick = object.id;
+                        at = object.pose.position;
+                    }
+                }
+                if (pick)
+                {
+                    // A failed plan keeps the current route (plan_bot_route replaces
+                    // it only on success): clearing it first let two unreachable
+                    // pickups wipe every roaming route four times a second.
+                    const auto node = bot_navigation_.nearest(at);
+                    if (node != UINT32_MAX && plan_bot_route(bot, node))
+                    {
+                        mind.item = pick;
+                        mind.approach_until = 0;
+                        mind.goal = at;
+                        ++bot_item_goals;
+                    }
+                    else
+                        mind.ignored.emplace_back(pick, ticks_ + 600); // Unreachable from here: 10 s.
+                }
+                else if (bot.next >= bot.route.size() && bot.random() % 2)
+                {
+                    // Idle: half the time roam toward some pickup, where players meet;
+                    // otherwise the route follower picks a random node.
+                    std::vector<DVector> spots;
+                    for (const auto& object : bot_world_.frame().objects)
+                        if ((object.flags & FLAG_VISIBLE) && !object.attached &&
+                            bot_item(object.filename).item != BotItem::None)
+                            spots.push_back(object.pose.position);
+                    if (!spots.empty())
+                    {
+                        const auto spot = spots[bot.random() % spots.size()];
+                        const auto node = bot_navigation_.nearest(spot);
+                        if (node != UINT32_MAX && flat(body.position, spot) > 256)
+                            plan_bot_route(bot, node);
+                    }
+                }
+            }
+        }
+
+        // Aim every tick while the enemy is in view or just left it.
+        if (mind.target && ticks_ <= mind.seen_tick + 30)
+        {
+            auto point = mind.seen;
+            point.y += 8; // Chest rather than the body center.
+            if (weapon && weapon->speed > 0)
+            {
+                // Lead a projectile by the target's measured motion (more with skill).
+                const float flight = flat(eye, point) / weapon->speed;
+                point = vector_add(point, vector_scale(mind.seen_velocity, flight * skill.awareness));
+            }
+            const float yaw = std::atan2(point.x - eye.x, point.z - eye.z);
+            const float pitch = -std::atan2(point.y - eye.y, flat(eye, point));
+            if (ticks_ >= mind.next_error)
+            {
+                const float moving = std::hypot(mind.seen_velocity.x, mind.seen_velocity.z);
+                const float spread = skill.aim_error * (1 + moving / 400);
+                mind.error_yaw = signed_draw(bot.random) * spread;
+                mind.error_pitch = signed_draw(bot.random) * spread * .5f;
+                mind.next_error = ticks_ + 18 + bot.random() % 18;
+            }
+            const float step = skill.turn_rate * tick_seconds;
+            bot.yaw = bot_turn(bot.yaw, yaw + mind.error_yaw, step);
+            bot.pitch = std::clamp(bot_turn(bot.pitch, pitch + mind.error_pitch, step), -1.4f, 1.4f);
+            mind.aiming = true;
+            const float cone = std::atan2(18.f, std::max(distance, 1.f)) + skill.fire_cone;
+            const bool ready = ticks_ >= mind.acquired_tick + std::uint64_t(skill.reaction * 60);
+            const bool in_range = !weapon || distance <= weapon->far * 1.3f;
+            const bool loaded = weapon && (weapon->melee || bot.loadout->ammunition[0] > 0);
+            primary = mind.visible && ready && in_range && loaded && std::abs(bot_angle(bot.yaw, yaw)) < cone &&
+                      std::abs(bot.pitch - pitch) < cone * 1.5f;
+            if (primary)
+                ++bot_shots;
+        }
+
+        // In the weapon's band the fight moves directly: strafe, keep the range.
+        if (mind.visible && bot.next >= bot.route.size())
+        {
+            if (ticks_ >= mind.strafe_until)
+            {
+                mind.strafe = bot.random() % 2 ? 1 : -1;
+                mind.strafe_until = ticks_ + 36 + bot.random() % 60;
+            }
+            const auto toward = unit_flat(body.position, mind.seen);
+            DVector move{toward.z * float(mind.strafe), 0, -toward.x * float(mind.strafe)};
+            const float near = weapon ? weapon->near : 0, far = weapon ? weapon->far : 1000;
+            if (distance > far * .7f || (weapon && weapon->melee))
+                move = vector_add(move, vector_scale(toward, 1.5f));
+            else if (distance < near)
+                move = vector_subtract(move, vector_scale(toward, 1.5f));
+            const float length = std::hypot(move.x, move.z);
+            if (length > .001f)
+                drive_bot(bot, vector_scale(move, 1 / length), input);
+            if (body.standing && bot.random() % 1000 < unsigned(6 * skill.awareness))
+                input.jump = true;
+        }
+    }
+} // namespace OpenBlood2

@@ -1,0 +1,1113 @@
+#include "server/bots.h"
+#include "client/network_input.h"
+#include "engine/atomic_file.h"
+#include "engine/user_directory.h"
+#include "game/client_replication.h"
+#include "game/game_settings.h"
+#include "net/transport.h"
+#include "server/session.h"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <future>
+#include <limits>
+
+namespace OpenBlood2
+{
+    Net::JoinProfile bot_profile(std::uint64_t index)
+    {
+        static constexpr std::array<const char*, 4> names{"Caleb", "Ophelia", "Ishmael", "Gabriella"};
+        Net::JoinProfile profile;
+        profile.character = std::uint8_t(index % names.size());
+        profile.name = std::string(names[profile.character]) + " (bot";
+        if (index >= names.size())
+            profile.name += " " + std::to_string(index / names.size() + 1);
+        profile.name += ")";
+        return profile; // Original absent-B2C attributes/weapons, automatic team.
+    }
+    bool ServerSession::is_bot(std::uint64_t player) const
+    {
+        return player &&
+               std::any_of(bots_.begin(), bots_.end(), [&](const auto& b) { return b->joined.player == player; });
+    }
+    std::vector<std::uint64_t> ServerSession::bot_players() const
+    {
+        std::vector<std::uint64_t> out;
+        for (const auto& bot : bots_)
+            if (bot->joined.player)
+                out.push_back(bot->joined.player);
+        return out;
+    }
+    std::vector<std::string> ServerSession::bot_names() const
+    {
+        std::vector<std::string> out;
+        for (const auto& bot : bots_)
+            out.push_back(bot->profile.name);
+        return out;
+    }
+    bool ServerSession::set_bot_intent(std::uint64_t player, const BotIntent& intent)
+    {
+        const auto found = std::find_if(bots_.begin(), bots_.end(),
+                                        [&](const auto& b) { return player && b->joined.player == player; });
+        const auto finite = [](float v) { return std::isfinite(v) && std::abs(v) <= 1e6f; };
+        if (found == bots_.end() || !finite(intent.input.mouse_forward) || !finite(intent.input.mouse_strafe) ||
+            (intent.aim && (!finite(intent.aim->pitch) || !finite(intent.aim->yaw))))
+            return false;
+        (*found)->intent = intent;
+        return true;
+    }
+    bool ServerSession::queue_bot_command(std::uint64_t player, const Net::CommandAction& action)
+    {
+        const auto found = std::find_if(bots_.begin(), bots_.end(),
+                                        [&](const auto& b) { return player && b->joined.player == player; });
+        if (found == bots_.end() || (*found)->commands.size() >= Net::command_queue_limit)
+            return false;
+        (*found)->commands.push_back(action);
+        return true;
+    }
+    std::optional<DVector> ServerSession::bot_position(std::uint64_t player) const
+    {
+        for (const auto& bot : bots_)
+            if (player && bot->joined.player == player && bot->movement.ready())
+                return bot->movement.movement().body.position;
+        return std::nullopt;
+    }
+    std::optional<ClientMotionState> ServerSession::bot_body(std::uint64_t player) const
+    {
+        for (const auto& bot : bots_)
+            if (player && bot->joined.player == player && bot->movement.ready())
+                return bot->movement.movement().body;
+        return std::nullopt;
+    }
+    const BotMind* ServerSession::bot_mind(std::uint64_t player) const
+    {
+        for (const auto& bot : bots_)
+            if (player && bot->joined.player == player)
+                return &bot->mind;
+        return nullptr;
+    }
+    bool ServerSession::bot_routing(std::uint64_t player) const
+    {
+        return std::any_of(bots_.begin(), bots_.end(), [&](const auto& b)
+                           { return player && b->joined.player == player && b->next < b->route.size(); });
+    }
+    bool ServerSession::bot_route(std::uint64_t player, std::vector<std::uint32_t>& nodes, std::size_t& next) const
+    {
+        for (const auto& bot : bots_)
+            if (player && bot->joined.player == player)
+            {
+                nodes = bot->route;
+                next = bot->next;
+                return true;
+            }
+        return false;
+    }
+    bool ServerSession::set_bot_roaming(std::uint64_t player, bool roam)
+    {
+        for (auto& bot : bots_)
+            if (player && bot->joined.player == player)
+            {
+                bot->roam = roam;
+                if (!roam)
+                    bot->clear_route();
+                return true;
+            }
+        return false;
+    }
+    bool ServerSession::set_bot_destination(std::uint64_t player, DVector goal)
+    {
+        for (auto& bot : bots_)
+            if (player && bot->joined.player == player)
+            {
+                const auto node = bot_navigation_.nearest(goal);
+                bot->clear_route();
+                return node != UINT32_MAX && plan_bot_route(*bot, node);
+            }
+        return false;
+    }
+    namespace
+    {
+        // Strongly connected regions of the graph's directed edges (iterative
+        // Tarjan): `region[node]` and the node list of each region.
+        void strong_bot_regions(const NavigationGraph& graph, std::vector<std::uint32_t>& region,
+                                std::vector<std::vector<std::uint32_t>>& regions)
+        {
+            const auto& nodes = graph.nodes();
+            const auto& edges = graph.edges();
+            const auto n = std::uint32_t(nodes.size());
+            constexpr auto unseen = UINT32_MAX;
+            std::vector<std::uint32_t> index(n, unseen), low(n, 0), stack, cursor(n, 0);
+            std::vector<bool> on_stack(n, false);
+            std::vector<std::uint32_t> calls;
+            region.assign(n, unseen);
+            regions.clear();
+            std::uint32_t counter = 0;
+            for (std::uint32_t root = 0; root < n; ++root)
+            {
+                if (index[root] != unseen)
+                    continue;
+                calls.push_back(root);
+                while (!calls.empty())
+                {
+                    const auto v = calls.back();
+                    if (index[v] == unseen)
+                    {
+                        index[v] = low[v] = counter++;
+                        stack.push_back(v);
+                        on_stack[v] = true;
+                        cursor[v] = nodes[v].first;
+                    }
+                    bool descended = false;
+                    while (cursor[v] < nodes[v].first + nodes[v].count)
+                    {
+                        const auto w = edges[cursor[v]++].to;
+                        if (index[w] == unseen)
+                        {
+                            calls.push_back(w);
+                            descended = true;
+                            break;
+                        }
+                        if (on_stack[w])
+                            low[v] = std::min(low[v], index[w]);
+                    }
+                    if (descended)
+                        continue;
+                    if (low[v] == index[v])
+                    {
+                        regions.emplace_back();
+                        std::uint32_t w;
+                        do
+                        {
+                            w = stack.back();
+                            stack.pop_back();
+                            on_stack[w] = false;
+                            region[w] = std::uint32_t(regions.size() - 1);
+                            regions.back().push_back(w);
+                        } while (w != v);
+                        std::sort(regions.back().begin(), regions.back().end());
+                    }
+                    calls.pop_back();
+                    if (!calls.empty())
+                        low[calls.back()] = std::min(low[calls.back()], low[v]);
+                }
+            }
+        }
+        // Runs on a worker thread over copies only: the primary geometry, the
+        // static obstacle scene and the agent. Nothing here touches the session.
+        std::shared_ptr<BotNavigationJob> build_bot_navigation(std::shared_ptr<BotNavigationJob> job,
+                                                               ClientCollisionFrame statics)
+        {
+            if (!job->scene.begin(statics.world) || !job->scene.apply(std::move(statics), job->error))
+            {
+                if (job->error.empty())
+                    job->error = "obstacle scene refused";
+                return job;
+            }
+            const ClientObjectId nobody{job->scene.frame().world, {}};
+            const auto sweep = [&](DVector from, DVector to, DVector half, CollisionHit& hit)
+            {
+                ClientCollisionHit found;
+                const auto query =
+                    job->scene.sweep(nobody, from, to, half, found, ObjectId{}, .01, StartOverlap::Leave);
+                hit = {};
+                hit.fraction = found.fraction;
+                hit.normal = found.normal;
+                hit.point = found.point;
+                hit.polygon = found.polygon;
+                hit.start_solid = found.start_solid;
+                hit.allowed_overlap = found.allowed_overlap;
+                hit.penetration = found.penetration;
+                hit.texture_flags = found.texture_flags;
+                hit.departed = found.departed;
+                return query;
+            };
+            if (job->cache.empty())
+            {
+                job->built = job->graph.build(*job->primary, job->agent, job->error, {}, sweep);
+                return job;
+            }
+            // The cache key covers every input the generator reads: the primary
+            // triangles, the agent, the limits and the obstacle scene's geometry
+            // and filtering fields (not its object ids, which do not change sweeps).
+            auto hash = navigation_key(*job->primary, job->agent);
+            navigation_hash(hash, std::uint64_t(job->scene.frame().objects.size()));
+            for (const auto& o : job->scene.frame().objects)
+            {
+                navigation_hash(hash, o.position);
+                navigation_hash(hash, o.dimensions);
+                navigation_hash(hash, (std::uint64_t(o.flags) << 32) | o.user_flags);
+                navigation_hash(hash, std::uint64_t(o.type) | std::uint64_t(o.priority) << 16 |
+                                          std::uint64_t(o.attached) << 24 | std::uint64_t(o.world_model) << 25 |
+                                          std::uint64_t(o.container) << 26 | std::uint64_t(o.dynamic) << 27 |
+                                          std::uint64_t(o.pushable) << 28 | std::uint64_t(o.volume_brush) << 29);
+                if (!o.shape)
+                {
+                    navigation_hash(hash, std::uint64_t(UINT64_MAX));
+                    continue;
+                }
+                const auto& s = *o.shape;
+                navigation_hash(hash, s.min);
+                navigation_hash(hash, s.max);
+                navigation_hash(hash, s.origin);
+                navigation_hash(hash, std::uint64_t(s.convex) | std::uint64_t(s.boundary_only) << 1);
+                navigation_hash(hash, std::uint64_t(s.triangles.size()));
+                for (const auto& t : s.triangles)
+                    for (const auto& p : t)
+                        navigation_hash(hash, p);
+            }
+            const auto key = hash.finish();
+            const auto path = job->cache / (digest_text(key) + ".b2nav");
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(path, ec))
+            {
+                std::vector<std::uint8_t> image;
+                std::string error;
+                if (read_file_bounded(path, NavigationGraph::image_limit(), image, error) &&
+                    job->graph.deserialize(image, key, job->primary->revision(), error))
+                {
+                    job->built = job->cache_loaded = true;
+                    return job;
+                }
+                job->cache_error = "refused " + path_text(path) + ": " + error; // Regenerated and replaced.
+            }
+            job->built = job->graph.build(*job->primary, job->agent, job->error, {}, sweep);
+            if (job->built)
+            {
+                std::string error;
+                const auto image = job->graph.serialize(key);
+                if (write_file_atomic(path, image, "navigation cache", error, {.remove_stale_temporaries = true}))
+                    job->cache_written = true;
+                else
+                    job->cache_error = error;
+            }
+            return job;
+        }
+    } // namespace
+    bool ServerSession::refresh_bot_navigation()
+    {
+        // Generated once per collision revision, from the first ready standing
+        // bot's setup (its body, the stair rule's step, its jump), on a worker
+        // thread so a map start never stalls the 60 Hz tick. Bots stand until
+        // the graph arrives; a failed build is reported once.
+        const auto& primary = bot_collision_.world().frame().primary;
+        if (!primary)
+            return false;
+        if (bot_navigation_job_.valid())
+        {
+            if (bot_navigation_job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return false;
+            const auto job = bot_navigation_job_.get();
+            bot_navigation_cache_loads += job->cache_loaded;
+            bot_navigation_cache_writes += job->cache_written;
+            if (!job->cache_error.empty())
+            {
+                ++bot_navigation_cache_failures;
+                warnings_.push_back("Bot navigation cache: " + job->cache_error);
+            }
+            if (job->primary->revision() != primary->revision())
+                bot_navigation_revision_ = 0; // A stale world: generate again below.
+            else if (!job->built)
+            {
+                ++bot_navigation_failures;
+                warnings_.push_back("Bot navigation unavailable: " + job->error);
+                return false;
+            }
+            else
+            {
+                bot_navigation_ = std::move(job->graph);
+                bot_static_scene_ = std::move(job->scene);
+                bot_navigation_obstacles = bot_static_scene_.frame().objects.size();
+                bot_blocked_edges_.clear();
+                // Roam goals come from the bot's own strongly connected region (nodes
+                // it can reach and come back from: drops are one-way); regions under
+                // an eighth of the largest (or 64 nodes) are pits and islands a bot
+                // walks out of.
+                strong_bot_regions(bot_navigation_, bot_region_, bot_components_);
+                std::size_t largest = 0;
+                for (const auto& region : bot_components_)
+                    largest = std::max(largest, region.size());
+                bot_large_component_ = std::max<std::size_t>(std::min<std::size_t>(64, largest), largest / 8);
+                bot_edge_checks_.clear();
+                for (auto& bot : bots_)
+                    bot->clear_route();
+                ++bot_navigation_builds;
+                return true;
+            }
+        }
+        if (bot_navigation_revision_ == primary->revision())
+            return !bot_navigation_.empty() && bot_navigation_.revision() == primary->revision();
+        const Bot* source = nullptr;
+        for (const auto& bot : bots_)
+            if (bot->movement.ready() && !bot->movement.setup().crouched)
+            {
+                source = bot.get();
+                break;
+            }
+        if (!source)
+            return false;
+        const auto& setup = source->movement.setup();
+        auto job = std::make_shared<BotNavigationJob>();
+        auto& agent = job->agent;
+        // The larger of the setup, the predicted body and its replicated collider
+        // (the server can grow it), plus half a unit, so graph clearances are never
+        // tighter than the body that follows them. The stair rule uses the body.
+        DVector body = source->movement.movement().body.dimensions;
+        if (const auto* collider = bot_collision_.world().get(setup.owner.object))
+            body = {std::max(body.x, collider->dimensions.x), std::max(body.y, collider->dimensions.y),
+                    std::max(body.z, collider->dimensions.z)};
+        agent.half = {std::max(setup.dimensions.x, body.x) + .5f, std::max(setup.dimensions.y, body.y) + .5f,
+                      std::max(setup.dimensions.z, body.z) + .5f};
+        agent.step = std::max(setup.dimensions.y, body.y) * .5f;
+        // Jump and drop edges are flown with the CMoveMgr values: gravity, jump
+        // impulse and the running land speed (move_speed * 1.5).
+        const float gravity = std::abs(setup.gravity.y);
+        agent.gravity = gravity;
+        agent.jump_speed = setup.jump_speed;
+        agent.run = setup.move_speed * 1.5f;
+        agent.jump = gravity > 1 ? setup.jump_speed * setup.jump_speed / (2 * gravity) : 0;
+        // Static obstacles: solid world models that are not containers, attached or
+        // dynamic (fences, grates, detail brushes), in their pose at generation.
+        // Doors count in their current pose; movers are left to runtime replans.
+        job->primary = std::make_shared<CollisionWorld>(*primary);
+        const auto& shared = bot_collision_.world();
+        ClientCollisionFrame statics;
+        statics.world = shared.frame().world;
+        statics.sequence = 1;
+        statics.primary = job->primary;
+        for (const auto& object : shared.frame().objects)
+            if (object.world_model && !object.container && !object.volume_brush && !object.attached &&
+                !object.dynamic && (object.flags & FLAG_SOLID))
+                statics.objects.push_back(object);
+        if (bot_navigation_cache_)
+        {
+            std::filesystem::path user;
+            std::string error;
+            if (user_directory(user, error))
+                job->cache = user / "cache" / "navigation";
+            else
+            {
+                ++bot_navigation_cache_failures;
+                warnings_.push_back("Bot navigation cache unavailable: " + error);
+            }
+        }
+        bot_navigation_revision_ = primary->revision();
+        bot_navigation_ = {};
+        for (auto& bot : bots_)
+            bot->clear_route();
+        bot_navigation_job_ = std::async(std::launch::async, build_bot_navigation, std::move(job), std::move(statics));
+        return false;
+    }
+    bool ServerSession::probe_bot_edge(const Bot& bot, std::uint32_t from, const NavigationEdge& edge)
+    {
+        // The real client movement flies the edge: a scratch scene holding the
+        // primary world and a copy of the bot's own collider, and a NetworkMovement
+        // fed the bot's setup at the start node. Its reports go nowhere.
+        const auto& setup = bot.movement.setup();
+        const auto& shared = bot_collision_.world();
+        const auto* collider = shared.get(setup.owner.object);
+        if (!collider || !shared.frame().primary)
+            return true; // Not yet replicated: trust the generator.
+        const auto& nodes = bot_navigation_.nodes();
+        // Nodes are body centers of the graph agent; the probe body keeps their feet.
+        const float lift = collider->dimensions.y - bot_navigation_.agent().half.y;
+        auto a = nodes[from].position, b = nodes[edge.to].position;
+        a.y += lift + .01f;
+        b.y += lift;
+        ClientCollisionWorld scene;
+        ClientCollisionFrame frame;
+        frame.world = setup.owner.world;
+        frame.sequence = 1;
+        frame.primary = shared.frame().primary;
+        auto body = *collider;
+        body.position = a;
+        body.velocity = body.acceleration = {};
+        // Colliders stay in ascending slot order, as ClientCollisionWorld requires.
+        frame.objects = bot_static_scene_.frame().objects;
+        frame.objects.insert(std::lower_bound(frame.objects.begin(), frame.objects.end(), body,
+                                              [](const ClientCollider& x, const ClientCollider& y)
+                                              { return x.id.slot < y.id.slot; }),
+                             body);
+        std::string error;
+        if (!scene.begin(frame.world) || !scene.apply(std::move(frame), error))
+            return false;
+        NetworkMovement probe(scene);
+        auto start = setup;
+        start.position = a;
+        // A body the real movement cannot even place there cannot use the edge.
+        if (!probe.begin(bot.joined) || probe.receive(start, error) != NetworkMovement::Reception::Applied ||
+            !probe.ready())
+            return false;
+        ++bot_edge_probes;
+        const auto& agent = bot_navigation_.agent();
+        const float near = std::max(12.f, agent.half.x);
+        bool airborne = false;
+        for (int frame_index = 0; frame_index < 150; ++frame_index)
+        {
+            const auto& now = probe.movement().body;
+            MovementInput input;
+            input.forward = input.run = std::hypot(b.x - now.position.x, b.z - now.position.z) > 2;
+            input.jump = edge.kind == NavigationLink::Jump && !airborne && frame_index < 6;
+            std::optional<Net::MovementReport> report;
+            if (!probe.update(input, std::atan2(b.x - now.position.x, b.z - now.position.z), 0, NetworkInput::step,
+                              true, false, false, report, error))
+                return false;
+            const auto& after = probe.movement().body;
+            if (!after.standing)
+            {
+                airborne = true;
+                continue;
+            }
+            if (airborne && after.position.y < b.y - agent.step - 2)
+                return false;
+            if (std::abs(after.position.y - b.y) <= agent.step + 2 && (airborne || edge.kind == NavigationLink::Walk) &&
+                std::hypot(b.x - after.position.x, b.z - after.position.z) <= near * 2)
+                return true;
+        }
+        return false;
+    }
+    bool ServerSession::plan_bot_route(Bot& bot, std::uint32_t goal)
+    {
+        const auto& body = bot.movement.movement().body;
+        const auto start = bot_navigation_.nearest(body.position);
+        std::vector<std::uint32_t> path;
+        // Jump and drop edges are proven once with the real movement before a
+        // bot relies on them; a failed one is blocked and the route replanned.
+        for (int attempt = 0;; ++attempt)
+        {
+            if (start == UINT32_MAX || attempt > 16 || !bot_navigation_.route(start, goal, path, &bot_blocked_edges_))
+                return false;
+            bool proven = true;
+            for (std::size_t i = 1; i < path.size() && proven; ++i)
+            {
+                const auto* edge = bot_navigation_.edge(path[i - 1], path[i]);
+                if (!edge || edge->kind == NavigationLink::Walk)
+                    continue;
+                const auto index = std::uint32_t(edge - bot_navigation_.edges().data());
+                auto checked = bot_edge_checks_.find(index);
+                if (checked == bot_edge_checks_.end())
+                    checked = bot_edge_checks_.emplace(index, probe_bot_edge(bot, path[i - 1], *edge)).first;
+                if (!checked->second)
+                {
+                    proven = false;
+                    ++bot_edge_rejections;
+                    if (bot_blocked_edges_.insert(index).second)
+                        ++bot_blocked_edges;
+                }
+            }
+            if (proven)
+                break;
+        }
+        // The start node is only the nearest one: a rail or a step can stand
+        // between it and the body. Within a cell of it, a walk route steers
+        // straight to the second node (the soak's unreachable-first-node stalls).
+        const auto& first = bot_navigation_.nodes()[path[0]].position;
+        const auto* leaving = path.size() > 1 ? bot_navigation_.edge(path[0], path[1]) : nullptr;
+        const bool skip = leaving && leaving->kind == NavigationLink::Walk &&
+                          std::hypot(first.x - body.position.x, first.z - body.position.z) <=
+                              bot_navigation_.spacing() &&
+                          std::abs(first.y - body.position.y) <= bot_navigation_.agent().step + 2;
+        bot.route = std::move(path);
+        bot.next = skip ? 1 : 0;
+        bot.goal = goal;
+        bot.progress_ticks = 0;
+        bot.progress = std::numeric_limits<float>::max();
+        ++bot_routes;
+        return true;
+    }
+    void ServerSession::steer_bot(Bot& bot, MovementInput& input)
+    {
+        const auto& graph = bot_navigation_;
+        if (graph.empty())
+            return;
+        const auto& body = bot.movement.movement().body;
+        const auto& agent = graph.agent();
+        // Off the graph: straight at a point by ordinary inputs, jumping when it
+        // is higher than a step or when the body stops gaining on it.
+        const auto walk_toward = [&](DVector target, std::uint64_t& stalled_since, float& best)
+        {
+            const float distance = std::hypot(target.x - body.position.x, target.z - body.position.z);
+            bot.yaw = std::atan2(target.x - body.position.x, target.z - body.position.z);
+            bot.pitch = 0;
+            input.forward = input.run = true;
+            if (distance < best - 4)
+            {
+                best = distance;
+                stalled_since = ticks_;
+            }
+            if (body.standing && (target.y - body.position.y > agent.step || ticks_ - stalled_since > 30) &&
+                ticks_ % 20 == 0)
+            {
+                input.jump = true;
+                ++bot_jumps;
+            }
+        };
+        if (bot.next >= bot.route.size())
+        {
+            bot.clear_route();
+            // Collecting: the route ends at the node nearest the pickup, which can
+            // stand short of it (a raised stand, a niche): walk the rest directly.
+            if (bot.mind.item && bot.mind.approach_until > ticks_)
+            {
+                std::uint64_t since = ticks_;
+                float best = std::numeric_limits<float>::max();
+                walk_toward(bot.mind.goal, since, best);
+                return;
+            }
+            // Leaving an island or an off-graph spot, until on a large component.
+            if (bot.escape != UINT32_MAX)
+            {
+                const auto here = graph.nearest(body.position);
+                if (bot.mind.target || bot.mind.item || ticks_ > bot.escape_since + 300 ||
+                    (here != UINT32_MAX && bot_region_[here] == bot_region_[bot.escape]))
+                    bot.escape = UINT32_MAX;
+                else
+                {
+                    walk_toward(graph.nodes()[bot.escape].position, bot.escape_since, bot.escape_progress);
+                    return;
+                }
+            }
+            // Roam: a random node of the bot's own component, after a short pause.
+            // The brain's own goals (an enemy, an item) come first.
+            if (!bot.roam || bot.mind.target || bot.mind.item || ++bot.idle_ticks < 30)
+                return;
+            bot.idle_ticks = 0;
+            const auto start = graph.nearest(body.position);
+            const auto* own = start == UINT32_MAX ? nullptr : &bot_components_[bot_region_[start]];
+            if (own && own->size() >= bot_large_component_)
+            {
+                for (int attempt = 0; attempt < 8; ++attempt)
+                {
+                    const auto goal = (*own)[bot.random() % own->size()];
+                    if (goal != start && plan_bot_route(bot, goal))
+                        break;
+                }
+                if (bot.next >= bot.route.size())
+                    return;
+            }
+            else
+            {
+                // A pit or island: first a real route into a large region (a pit
+                // can still drain through further drops).
+                if (start != UINT32_MAX)
+                    for (int attempt = 0; attempt < 4; ++attempt)
+                    {
+                        const auto goal = std::uint32_t(bot.random() % graph.nodes().size());
+                        if (bot_components_[bot_region_[goal]].size() >= bot_large_component_ &&
+                            plan_bot_route(bot, goal))
+                            break;
+                    }
+                // Otherwise roam what can be reached from here (a bounded search
+                // over the directed edges): a bot in a pit keeps moving and fighting.
+                if (bot.next >= bot.route.size() && start != UINT32_MAX)
+                {
+                    std::vector<std::uint32_t> reachable{start};
+                    std::unordered_set<std::uint32_t> seen{start};
+                    for (std::size_t i = 0; i < reachable.size() && reachable.size() < 4096; ++i)
+                    {
+                        const auto& n = graph.nodes()[reachable[i]];
+                        for (auto e = n.first; e < n.first + n.count; ++e)
+                            if (!bot_blocked_edges_.contains(e) && seen.insert(graph.edges()[e].to).second)
+                                reachable.push_back(graph.edges()[e].to);
+                    }
+                    for (int attempt = 0; attempt < 4 && reachable.size() > 1; ++attempt)
+                        if (plan_bot_route(bot, reachable[1 + bot.random() % (reachable.size() - 1)]))
+                            break;
+                }
+                if (bot.next >= bot.route.size())
+                {
+                    // No node at all, or a dead end (a mover or a ladder the generator
+                    // has no edge for): walk toward one of the three nearest nodes of
+                    // another region no higher than a jump, for at most five seconds
+                    // without progress.
+                    std::array<std::pair<float, std::uint32_t>, 3> best;
+                    best.fill({std::numeric_limits<float>::max(), UINT32_MAX});
+                    for (std::uint32_t i = 0; i < graph.nodes().size(); ++i)
+                    {
+                        const auto& n = graph.nodes()[i];
+                        if ((start != UINT32_MAX && bot_region_[i] == bot_region_[start]) ||
+                            n.position.y - body.position.y > agent.jump + agent.step)
+                            continue;
+                        const float score = std::hypot(n.position.x - body.position.x, n.position.z - body.position.z) +
+                                            2 * std::abs(n.position.y - body.position.y);
+                        if (score < best.back().first)
+                        {
+                            best.back() = {score, i};
+                            std::sort(best.begin(), best.end());
+                        }
+                    }
+                    const auto found = std::count_if(best.begin(), best.end(),
+                                                     [](const auto& b) { return b.second != UINT32_MAX; });
+                    if (!found)
+                        return;
+                    bot.escape = best[bot.random() % found].second;
+                    bot.escape_since = ticks_;
+                    bot.escape_progress = std::numeric_limits<float>::max();
+                    ++bot_escapes;
+                    return;
+                }
+            }
+        }
+        const auto& nodes = graph.nodes();
+        const float reach = std::max(12.f, agent.half.x);
+        // A node is reached at its own height: a body that fell below a ledge
+        // node has not reached it, however close it is horizontally.
+        while (bot.next < bot.route.size())
+        {
+            const auto& p = nodes[bot.route[bot.next]].position;
+            if (std::hypot(p.x - body.position.x, p.z - body.position.z) > reach ||
+                std::abs(p.y - body.position.y) > agent.step + 2)
+                break;
+            ++bot.next;
+            bot.progress = std::numeric_limits<float>::max();
+            bot.progress_ticks = 0;
+        }
+        if (bot.next >= bot.route.size())
+        {
+            ++bot_arrivals;
+            bot.clear_route();
+            return;
+        }
+        const auto target = nodes[bot.route[bot.next]].position;
+        const float distance = std::hypot(target.x - body.position.x, target.z - body.position.z) +
+                               std::abs(target.y - body.position.y);
+        const auto* steered = bot.next ? graph.edge(bot.route[bot.next - 1], bot.route[bot.next]) : nullptr;
+        // Stuck: no 4-unit gain toward the steered node in 1.5 s. The edge that
+        // defeated the bot is blocked for every later plan in this world, then
+        // the bot replans from where it stands; the third failure drops the goal.
+        if (distance < bot.progress - 4)
+        {
+            bot.progress = distance;
+            bot.progress_ticks = 0;
+        }
+        else if (++bot.progress_ticks > 90 && body.standing)
+        {
+            if (steered && bot_blocked_edges_.insert(std::uint32_t(steered - graph.edges().data())).second)
+                ++bot_blocked_edges;
+            const auto goal = bot.goal;
+            const auto replans = bot.replans + 1;
+            ++bot_replans;
+            bot.clear_route();
+            if (replans > 3 || !plan_bot_route(bot, goal))
+            {
+                ++bot_route_failures;
+                return;
+            }
+            bot.replans = replans;
+            return;
+        }
+        if (bot.mind.aiming || bot.intent.aim)
+        {
+            // The view follows an enemy: move along the route relative to it.
+            const float length = std::hypot(target.x - body.position.x, target.z - body.position.z);
+            if (length > .001f)
+                drive_bot(bot, {(target.x - body.position.x) / length, 0, (target.z - body.position.z) / length},
+                          input);
+        }
+        else
+        {
+            bot.yaw = std::atan2(target.x - body.position.x, target.z - body.position.z);
+            bot.pitch = 0;
+            input.forward = true;
+            input.run = true;
+        }
+        // A jump edge starts at the previous node: jump while grounded at its height.
+        if (steered && steered->kind == NavigationLink::Jump && body.standing &&
+            body.position.y >= nodes[bot.route[bot.next - 1]].position.y - agent.step - 2)
+        {
+            input.jump = true;
+            ++bot_jumps;
+        }
+    }
+    bool ServerSession::join_bot(Bot& bot, std::string& error)
+    {
+        bot.reset();
+        Net::Joined joined;
+        if (!join(bot.profile, joined, error))
+            return false;
+        if (!bot.movement.begin(joined))
+        {
+            leave(joined.player);
+            error = "Bot movement cannot bind its admitted player";
+            return false;
+        }
+        bot.joined = joined;
+        return true;
+    }
+    bool ServerSession::spawn_bot(std::string& error, std::uint64_t* player)
+    {
+        error.clear();
+        const auto capacity = std::min<std::size_t>(bot_capacity_, Net::max_players);
+        if (!started_ || !network_game_type(mode_) || players_.size() >= capacity)
+        {
+            error = "No multiplayer slot is available for a bot";
+            return false;
+        }
+        // The lowest free profile, so a bot that returns after an eviction keeps
+        // its name (and its own draw sequence).
+        std::uint64_t index = 0;
+        while (index < Net::max_players &&
+               std::any_of(bots_.begin(), bots_.end(),
+                           [&](const auto& b) { return b->profile.name == bot_profile(index).name; }))
+            ++index;
+        auto bot = std::make_unique<Bot>(bot_collision_.world());
+        bot->random.seed(std::uint32_t(index + 1));
+        bot->profile = bot_profile(index);
+        if (!join_bot(*bot, error))
+            return false;
+        if (player)
+            *player = bot->joined.player;
+        bots_.push_back(std::move(bot));
+        return true;
+    }
+    bool ServerSession::add_bot(std::string& error, std::uint64_t* player)
+    {
+        if (!spawn_bot(error, player))
+            return false;
+        bot_target_ = std::min<std::size_t>(std::max(bot_target_, bots_.size()), MultiplayerRules::bot_limit);
+        return true;
+    }
+    bool ServerSession::remove_bot(std::string& error)
+    {
+        if (!evict_bot(error))
+            return false;
+        bot_target_ = bots_.size(); // An explicit removal lowers the kept count.
+        return true;
+    }
+    bool ServerSession::evict_bot(std::string& error)
+    {
+        error.clear();
+        if (bots_.empty())
+        {
+            error = "No bot to remove";
+            return false;
+        }
+        const auto player = bots_.back()->joined.player;
+        if (player && !leave(player))
+        {
+            error = "Bot departure failed";
+            return false;
+        }
+        bots_.pop_back();
+        return true;
+    }
+    void ServerSession::refill_bots()
+    {
+        // Bots evicted for a joining human return once a slot is free again, at
+        // most one per second, up to the kept count.
+        if (bots_.size() >= bot_target_ || ticks_ < bot_refill_tick_ ||
+            players_.size() >= std::min<std::size_t>(bot_capacity_, Net::max_players) || changing_level())
+            return;
+        bot_refill_tick_ = ticks_ + 60;
+        std::string error;
+        if (spawn_bot(error))
+            ++bot_refills;
+        else
+            warnings_.push_back("Bot could not return: " + error);
+    }
+    bool ServerSession::rejoin_bots()
+    {
+        // Rotation removed every player with the old world. Bots return at once;
+        // one that cannot is dropped with a warning, like a peer that times out.
+        for (std::size_t i = 0; i < bots_.size();)
+        {
+            std::string error;
+            if (players_.size() < Net::max_players && join_bot(*bots_[i], error))
+            {
+                ++i;
+                continue;
+            }
+            warnings_.push_back("Bot " + bots_[i]->profile.name + " could not rejoin: " + error);
+            ++bot_failures;
+            bots_.erase(bots_.begin() + std::ptrdiff_t(i));
+        }
+        return true;
+    }
+    bool ServerSession::refresh_bot_collision(std::string& error)
+    {
+        bool fresh = false;
+        if (bot_collision_world_ != world_id_)
+        {
+            if (!bot_world_.begin(world_id_) || !bot_collision_.begin(world_id_, game_.world, error))
+            {
+                if (error.empty())
+                    error = "Bot collision replica cannot begin the server world";
+                return false;
+            }
+            bot_collision_world_ = world_id_;
+            fresh = true;
+        }
+        // Remote clients receive snapshots every third tick; bots see the
+        // same cadence (a newly spawned body is at most three ticks late).
+        if (!fresh && ticks_ < bot_collision_tick_ + 3)
+            return true;
+        ClientWorldFrame frame;
+        frame.world = world_id_;
+        frame.sequence = ++bot_collision_sequence_;
+        if (!capture_client_objects(game_, frame, error, true) || !bot_world_.apply(std::move(frame), error) ||
+            !bot_collision_.receive(bot_world_, error))
+        {
+            if (error.empty())
+                error = "Bot collision replica capture failed";
+            return false;
+        }
+        bot_collision_tick_ = ticks_;
+        ++bot_collision_frames;
+        return true;
+    }
+    bool ServerSession::run_bots(std::string& error)
+    {
+        error.clear();
+        if (!game_.objects.busy())
+            refill_bots();
+        if (bots_.empty())
+            return true;
+        if (game_.objects.busy())
+        {
+            error = "Bots run only at a simulation boundary";
+            return false;
+        }
+        if (!refresh_bot_collision(error))
+            return false;
+        refresh_bot_navigation();
+        for (std::size_t i = 0; i < bots_.size();)
+        {
+            auto& bot = *bots_[i];
+            std::string failure;
+            if (run_bot(bot, failure))
+            {
+                ++i;
+                continue;
+            }
+            // Isolate the failing bot, as the endpoint removes a failing peer.
+            ++bot_failures;
+            std::string where;
+            if (bot.movement.ready())
+            {
+                const auto& body = bot.movement.movement().body;
+                where = " at " + std::to_string(body.position.x) + ',' + std::to_string(body.position.y) + ',' +
+                        std::to_string(body.position.z) + " size " + std::to_string(body.dimensions.x) + 'x' +
+                        std::to_string(body.dimensions.y) + (body.standing ? " standing" : " air") + " velocity " +
+                        std::to_string(body.velocity.x) + ',' + std::to_string(body.velocity.y) + ',' +
+                        std::to_string(body.velocity.z) + " holds " + std::to_string(bot.movement.prediction_holds);
+                if (const auto* server = game_.objects.get(bot.movement.setup().owner.object))
+                    where += "; server at " + std::to_string(server->state.m_Pos.x) + ',' +
+                             std::to_string(server->state.m_Pos.y) + ',' + std::to_string(server->state.m_Pos.z) +
+                             " size " + std::to_string(server->dimensions.x) + 'x' +
+                             std::to_string(server->dimensions.y);
+            }
+            warnings_.push_back("Bot " + bot.profile.name + " removed: " +
+                                (failure.empty() ? std::string("client failure") : failure) + where);
+            if (bot.joined.player && !leave(bot.joined.player))
+            {
+                error = "Failed bot departure failed";
+                return false;
+            }
+            bots_.erase(bots_.begin() + std::ptrdiff_t(i));
+        }
+        return true;
+    }
+    bool ServerSession::run_bot(Bot& bot, std::string& error)
+    {
+        const auto id = bot.joined.player;
+        // ServerNetwork order: private state waits for the original first update.
+        if (awaiting_first_update(id))
+            return true;
+        Net::MovementSetup setup;
+        if (!movement_setup(id, setup, error))
+            return false;
+        if (setup.sequence != bot.setup_seen)
+        {
+            bot.setup = setup;
+            bot.setup_seen = setup.sequence;
+        }
+        if (bot.impulse_force != setup.owner.force_revision)
+        {
+            bot.impulse_force = setup.owner.force_revision;
+            bot.impulse_cursor = 0;
+        }
+        std::vector<Net::MovementImpulse> impulses;
+        if (!movement_impulses(id, bot.impulse_cursor, impulses, error))
+            return false;
+        for (const auto& impulse : impulses)
+        {
+            if (bot.impulses.size() >= Net::movement_impulse_limit)
+            {
+                error = "Bot impulse backlog is full";
+                return false;
+            }
+            bot.impulses.push_back(impulse);
+            bot.impulse_cursor = impulse.sequence;
+        }
+        Net::WeaponLoadout current;
+        std::vector<Net::PrivateEvent> events;
+        std::vector<Net::CommandAck> acks;
+        if (!weapon_loadout(id, current, error) || !take_private_events(id, events, error) ||
+            !take_command_acks(id, acks))
+        {
+            if (error.empty())
+                error = "Bot private state is unavailable";
+            return false;
+        }
+        for (const auto& event : events)
+        {
+            if (const auto* loadout = std::get_if<Net::WeaponLoadout>(&event.value))
+            {
+                bot.loadout = *loadout;
+                bot.loadout_sequence = event.sequence;
+            }
+            else if (const auto* aim = std::get_if<PlayerRotation>(&event.value))
+            {
+                bot.pitch = aim->pitch;
+                bot.yaw = aim->yaw;
+            }
+            else if (const auto* roster = std::get_if<Net::PlayerRoster>(&event.value))
+            {
+                bot.mind.roster = roster->players;
+                bot.mind.mode = roster->mode;
+            }
+            else if (const auto* stats = std::get_if<PlayerStats>(&event.value))
+                bot.mind.stats = *stats;
+            else if (std::holds_alternative<Net::LevelChanging>(event.value))
+                bot.changing_level = true;
+        }
+        for (const auto& ack : acks)
+            bot.command_acknowledged = std::max(bot.command_acknowledged, ack.sequence);
+        // The receiving order of a NetworkClient pump: ACK, setup, impulses.
+        std::optional<Net::MovementAck> ack;
+        if (!movement_ack(id, ack))
+        {
+            error = "Bot movement acknowledgement is unavailable";
+            return false;
+        }
+        if (ack && ack->sequence != bot.ack_seen)
+        {
+            if (bot.movement.receive(*ack, error) == NetworkMovement::Reception::Refused)
+                return false;
+            bot.ack_seen = ack->sequence;
+        }
+        if (bot.setup)
+        {
+            const auto result = bot.movement.receive(*bot.setup, error);
+            if (result == NetworkMovement::Reception::Refused)
+                return false;
+            if (result != NetworkMovement::Reception::Deferred)
+                bot.setup.reset();
+        }
+        while (!bot.impulses.empty())
+        {
+            const auto result = bot.movement.receive(bot.impulses.front(), error);
+            if (result == NetworkMovement::Reception::Refused)
+                return false;
+            if (result == NetworkMovement::Reception::Deferred)
+                break;
+            bot.impulses.pop_front();
+        }
+        if (!bot.movement.ready())
+            return true;
+        const auto& owner = bot.movement.setup().owner;
+        const bool commands = !bot.changing_level && !changing_level();
+        // Respawn: the client's USE on a dead player (original multiplayer).
+        if (bot.loadout && !bot.loadout->alive)
+            ++bot.dead_ticks;
+        else if (bot.loadout)
+        {
+            if (bot.dead_ticks)
+                ++bot_respawns;
+            bot.dead_ticks = 0;
+        }
+        if (commands && bot.dead_ticks >= bot_respawn_ticks && bot.dead_ticks % 60 == 0 && bot.commands.empty())
+        {
+            bot.commands.push_back({Net::CommandKind::Use, 0, {bot.pitch, bot.yaw}});
+            ++bot_respawn_requests;
+        }
+        if (bot.intent.aim)
+        {
+            bot.pitch = bot.intent.aim->pitch;
+            bot.yaw = bot.intent.aim->yaw;
+        }
+        auto input = commands ? bot.intent.input : MovementInput{};
+        bool primary = commands && bot.intent.primary, alternate = commands && bot.intent.alternate;
+        if (commands && bot.loadout && bot.loadout->alive)
+        {
+            // Autonomous bots think (B3) before following their route (B2).
+            if (bot.roam && !bot_navigation_.empty())
+            {
+                const auto started = std::chrono::steady_clock::now();
+                think_bot(bot, input, primary, alternate);
+                bot_think_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            }
+            steer_bot(bot, input);
+        }
+        else
+        {
+            bot.clear_route();
+            bot.mind.target = bot.mind.item = {};
+            bot.mind.approach_until = 0;
+            bot.escape = UINT32_MAX;
+            bot.mind.visible = bot.mind.chasing = bot.mind.aiming = false;
+            bot.mind.empty_until.fill(0); // A respawn restores the inventory.
+        }
+        const auto holds = bot.movement.prediction_holds;
+        std::optional<Net::MovementReport> report;
+        if (!bot.movement.update(input, bot.yaw, bot.pitch, NetworkInput::step, commands, primary || alternate, false,
+                                 report, error))
+            return false;
+        bot_prediction_holds += bot.movement.prediction_holds - holds;
+        // NetworkClient order: weapon frame, then the movement report. Frames
+        // run only for a loadout of the current force, inside the ACK window.
+        if (!bot.changing_level && bot.loadout && bot.loadout->force_revision == owner.force_revision)
+        {
+            std::optional<Net::WeaponFrameAck> fired;
+            if (!weapon_frame_ack(id, fired))
+            {
+                error = "Bot weapon acknowledgement is unavailable";
+                return false;
+            }
+            const auto acknowledged = fired ? fired->sequence : 0;
+            if (bot.weapon_frames == UINT64_MAX)
+            {
+                error = "Bot weapon frame sequence exhausted";
+                return false;
+            }
+            if (bot.weapon_frames - acknowledged < Net::weapon_frame_queue_limit)
+            {
+                const Net::WeaponFrame frame{owner, bot.weapon_frames + 1, bot.loadout_sequence,
+                                             {bot.pitch, bot.yaw}, primary, alternate};
+                if (queue_weapon_frame(id, frame) != CommandResult::Queued)
+                {
+                    error = "Bot weapon frame refused";
+                    return false;
+                }
+                ++bot.weapon_frames;
+                ++bot_weapon_frames;
+            }
+        }
+        if (report)
+        {
+            const auto result = queue_movement(id, *report);
+            if (result == MoveResult::Invalid)
+            {
+                error = "Bot movement report refused";
+                return false;
+            }
+            if (result == MoveResult::Queued)
+                ++bot_reports;
+        }
+        while (commands && !bot.commands.empty() && bot.command_sequence != UINT64_MAX &&
+               bot.command_sequence - bot.command_acknowledged < Net::command_queue_limit)
+        {
+            const Net::PlayerCommand command{owner, bot.command_sequence + 1, bot.commands.front()};
+            const auto result = queue_command(id, command);
+            if (result == CommandResult::Invalid)
+            {
+                error = "Bot player command refused";
+                return false;
+            }
+            ++bot.command_sequence;
+            bot.commands.pop_front();
+            ++bot_commands;
+        }
+        return true;
+    }
+} // namespace OpenBlood2

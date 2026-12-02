@@ -1,0 +1,478 @@
+# Multiplayer bots, lots B1 (2026-12-01), B2–B4 and the navigation cache (2026-12-02)
+
+Contract: [bot contracts](../../contracts/bot_contracts.md).
+
+## Delivered
+
+- `src/server/bots.{h,cpp}`:
+  - `Bot` (an in-process headless client) and `BotIntent`.
+  - `bot_profile`.
+  - `ServerSession` bot lifetime: `add_bot`, `remove_bot`, rejoin after rotation,
+    failure isolation.
+  - The per-tick client pump (`run_bots`/`run_bot`) and the shared 20 Hz
+    collision replica.
+- `ServerSession::tick` runs the bots before `update_match`. `start` admits
+  `rules.bots`, and `rotate` rejoins them.
+- `ServerNetwork` admission replaces bots when a human finds the server full.
+- `MultiplayerRules::bots` and `--bots N`, accepted by the dedicated server and
+  by the app's `--host`. The dedicated server's stop line reports bot counters.
+- CMake: new `blood2_client_control` library (`network_collision.cpp`,
+  `network_movement.cpp`), linked by the client network library and the server
+  runtime.
+- Tests (`tests/network/server_bot_tests.cpp`):
+  - `network.bot_profiles` (headless): names, profile validity, option bounds.
+  - `network.server_bots` (private data; a second session for rotation, since one
+    process binds one game session at a time), covering:
+    - three bots on `multi/bb_crypt`, with collision frames, replayed reports and
+      weapon frames;
+    - ACK-confirmed walking;
+    - original damage death and the bot's own USE respawn;
+    - ordered commands;
+    - a coexisting human and bot removal;
+    - rotation to `multi/bb_fields` with fresh identities and continued reports.
+
+## Verification (2026-12-01, Windows 10, MSVC 19.44, retail data)
+
+The `debug` build of `blood2_server` and the network tests, with retail private
+data:
+- `network.bot_profiles` passed.
+- `network.server_bots` passed (90 s), covering both its bot-session scenario and
+  its rotation scenario.
+- `network.server_death`, `network.rotation_session` and `network.match_rules`
+  passed.
+
+The `dev` (RelWithDebInfo) build ran `ctest -L network -LE gpu`: 171 of 176
+passed.
+- Four UI tests (`scoreboard_state`, `scoreboard_controls`, `player_notices`,
+  `scoreboard_private`) were not run, because the graphical `engine` target does
+  not compile with MSVC (see below).
+- `network.ctf_capture_processes` failed, also when re-run alone. Its scripted
+  runner stops at route point 116/280 on its map. No bots are involved. Before the
+  registration workaround below, no multiplayer server could start with this
+  compiler at all, so this route never ran on this platform before. It is a newly
+  exposed Windows/MSVC behaviour, not a B1 regression.
+
+`blood2-server --world multi/bb_crypt --bots 4 --max-players 8 --ticks 1800` ran
+30 s with `bot_reports=3600` and `bot_failures=0`. `--bots 8 --max-players 8` is
+refused.
+
+GPU, sanitizer, Linux/macOS and human LAN results are not covered.
+
+## Windows/MSVC findings outside the bots
+
+- **Class registration (fixed).** With MSVC 19.44, in both Debug and
+  RelWithDebInfo, some `ClassInfo` records in `src/game/registration.cpp`
+  (`ClientLightFX`, `AI_Mgr`, and others) were still zero after static
+  initialization when their property list came from an immediately invoked lambda.
+  `register_original_classes` then failed, and every `ServerSession` reported
+  "Cannot bind original server objects".
+  - What fixed it: routing every lambda-built property list through the
+    non-constexpr `runtime_properties` makes all records initialize correctly.
+    The property values are unchanged.
+  - What did not: adding a defaulted member to `ClassInfo` that calls an
+    out-of-line function.
+  - The exact compiler mechanism is not established.
+- **Metal shader headers (open).** MSVC refuses the long string literals in the
+  generated `src/engine/shaders/pbr_*_frag_msl.h` (C2026), so the graphical
+  `engine` target, the app and the UI tests do not build with this compiler. The
+  server and the headless network targets are unaffected.
+
+## Known limits
+
+- B1 alone left bots idle; B2 makes them roam (see below). They do not yet aim,
+  fire or choose goals: that is the brain (B3).
+- There is no wire bot flag; the name suffix identifies bots.
+- Replaced bots were not re-added (fixed in B4: evicted bots return).
+- The bot collision replica builds its own copy of the primary `CollisionWorld`
+  per map, like a remote client. Sharing the server's copy is a possible later
+  optimisation.
+- The plan's loopback equivalence test (a bot versus a NetworkClient fed the
+  same inputs over ENet) is not written yet.
+
+## B2 navigation (2026-12-02)
+
+Contract: [B2 navigation](../../contracts/bot_contracts.md#b2-navigation).
+
+### Delivered
+
+- `src/engine/navigation.{h,cpp}`: `NavigationGraph` covers grid sampling of
+  walkable primary triangles, standing-body nodes (steep ground excluded),
+  walk/jump/drop edges by body sweeps, a 60 Hz flight check for jumps and drops,
+  components, A* with a blocked-edge set, `nearest` and limits. An optional
+  `NavigationSweep` adds obstacles.
+- `CollisionWorld::triangle(i)`: a read-only triangle copy, for the generator.
+- `ServerSession`:
+  - generation on a worker thread from the first ready bot's body (it waits for
+    the graph);
+  - the static world-model obstacle scene;
+  - real-movement proofs of jump/drop edges, the blocked-edge set, route
+    following, stuck replans and roaming;
+  - diagnostics and counters.
+- Tests:
+  - `network.bot_navigation` (headless, synthetic arena with a floor, step, ledge
+    and tower) covers walk/jump/drop classes, a one-way tower, no ledge without a
+    jump, determinism, limits and invalid agents.
+  - `network.server_bots` (private data) adds the B2 checks on `multi/bb_crypt`:
+    one generated graph, a routed walk of about 1,300 units that arrives using only
+    the bot's inputs (jump/drop edges proven first), then 30 s of roaming with
+    arrivals and no failures.
+  - `network_server_bot_tests roam <data> <world> <seconds>` is a diagnostic mode,
+    not a CTest case. It reports replans with the steered edge and the world models
+    near stalled bots.
+
+### Findings that shaped the design
+
+- **Jump height alone does not prove a jump.** On bb_crypt, a ledge passed a
+  vertical-lift test and a simplified flight, yet the real player failed it from
+  a 45° slope. The original CMoveMgr marks ground steep when
+  `normal.x + normal.z > normal.y`, which refuses the jump and pushes the body down.
+  Steep ground now holds no node, and every jump/drop edge a route uses is first
+  flown with the real client movement. Bad edges are blocked; on bb_crypt a quarter
+  to a half of the probed jump/drop edges are rejected.
+- **World models are obstacles.** On bb_fields, bots crept along fences that are
+  solid world models outside the primary world, with damage volumes behind them.
+  Arrivals went from 8 of 180 routes to 83 of 93 once static solid world models
+  joined the sweeps.
+- **The body can be larger than the setup.** The setup said 41 half-height while
+  the replicated body was 42. The agent takes the largest value, plus 0.5, and
+  probes align bodies by their feet.
+
+### Verification (2026-12-02, Windows 10, MSVC 19.44, retail data)
+
+- `dev` and `debug`: `ctest -L bots` passed 3/3. `network.server_bots` took 26 s
+  in `dev` and 206 s in `debug`.
+- `blood2-server --bots 6 --max-players 8 --ticks 3600` (60 s) results:
+
+  | Map | Nodes | Routes | Arrivals | Route failures | Discarded ticks | Bot failures |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `bb_crypt` | 3,992 | 68 | 48 | 2 | 0 | 0 |
+  | `bb_fields` | 13,393 | 87 | 77 | 0 | 0 | 0 |
+
+  Before the worker thread, the inline build discarded 71 and 137 ticks.
+- Roam diagnostic, 6 bots, 45 s per map (four maps generated at once, so build
+  times include contention):
+  - All 18 `multi/bb_*` maps the repository names build a graph with no bot failure:
+    16 in this run, plus bb_crypt and bb_fields in the server runs. The 2,263- to
+    21,939-node graphs took 1.7–35 s in the background.
+  - Arrivals per route were high on bloodarena, bloodkeep, chosenarena, drain,
+    dustbowl and midgard, and lower on area15, bridge and jgrave, where some
+    replans and up to 8 route failures remain.
+  - bb_deathcanyon alone took 34.6 s to build; once built, it had 17 arrivals from
+    23 routes.
+
+GPU, sanitizer, Linux/macOS and human LAN results are not covered.
+
+### Known limits
+
+- Bots stand until their graph exists the first time a map and body are met: up
+  to about 35 s on the largest maps (in `dev`). Later sessions load it from the
+  navigation cache (see "Navigation cache" below).
+- Doors, platforms and other movers count in their pose at generation (or not at
+  all if dynamic). A bot that a mover defeats blocks that edge until the next
+  world. Ladders, swimming and teleporters have no edges.
+- Nodes sample only primary-world triangles: floors that are world models
+  (bridges, platforms) have no nodes.
+- Optional per-map override files and the inspector overlay are not written yet.
+- Other players are not avoided; a bot that bumps one may replan.
+
+## B3 Bloodbath brain (2026-12-02)
+
+Contract: [B3 Bloodbath brain](../../contracts/bot_contracts.md#b3-bloodbath-brain).
+
+### Delivered
+
+- `src/server/bot_brain.{h,cpp}`:
+  - the skill table (levels 1–5);
+  - the weapon table: preference and preferred band, with projectile speed, range
+    and splash taken from the original `weapon_definition`;
+  - pickup recognition from `Models/Powerups/<name>_pu.abc`;
+  - angle helpers.
+- `src/server/bot_think.cpp`: ray-checked sight and the target memory with
+  measured velocity, skill-limited aim with lead and noise, fire gating, weapon
+  slot choice, and the fight/chase/item/roam goals. Route following moves
+  relative to the aimed view.
+- `BotMind` per bot. Private roster and stats events now feed it.
+- `MultiplayerRules::bot_skill` and `--bot-skill 1..5`, for the dedicated server
+  and the app's `--host`.
+- Counters and wall-time diagnostics (`bot_seconds`, `bot_think_seconds`,
+  `step_seconds`, `player_seconds`), and `bot_mind(player)`.
+- Tests:
+  - `network.bot_brain` (headless) covers the skill ordering, weapon scores and
+    splash band, pickup model parsing and angle wrapping.
+  - `network.bot_profiles` adds `--bot-skill` bounds.
+  - `network.server_bots` adds a 90 s autonomous match: 4 bots at skill 4 on
+    `multi/bb_crypt`, needing sightings, shots, chases, at least two original
+    frags and respawns, and no failures. One run gave 11 sightings, 1,086 shots,
+    12 switches, 8 item goals, 25 chases and 5 frags.
+- The `roam` diagnostic takes a bot count and now prints combat and timing lines,
+  the pickups in view, and each bot's stats and graph component.
+  `BLOOD2_BOT_TRACE` prints the first bot's route twice a second.
+
+### Findings
+
+- **Stats slots are not ammunition.** Retail Bloodbath profiles carry a weapon
+  type in every slot (knife plus types 1–9) whether loaded or not. Weapon pickups
+  therefore count unless that slot is the held one and loaded. Empty held slots
+  are remembered for a minute, until an item is collected or until respawn.
+- **Large maps are slow to fill.** On `bb_bloodarena` (12,719 nodes), six bots
+  met only a few times in three minutes. Roaming toward pickups helps; hearing
+  would need bot audio streams, which B1 keeps unstarted.
+- **Server capacity, not bot logic, limits the bot count.** At 60 Hz on the
+  test machine (`dev`), per-tick wall time on `bb_crypt` was:
+
+  | Players | Simulation step | Bot pump | of which brain |
+  | ---: | ---: | ---: | ---: |
+  | 1, roaming | 3 ms | | |
+  | 6, fighting | 9.4 ms | | |
+  | 10, roaming | 14 ms | | |
+  | 10, fighting | 16 ms | 2.4 ms | 0.7 ms |
+  | 15, fighting | 26 ms | 4.4 ms | 1.6 ms |
+
+  Holding fire or skipping weapon frames hardly changes the step. With ten
+  players, movement replay (`player_seconds`) takes about 5 ms; the rest is the
+  original object update. So about 1.2 ms per player per tick goes to simulating
+  each player, human or bot. With 15 bots, the dedicated server discarded 4,384
+  of 5,400 ticks on `bb_crypt` and 5,542 ticks on `bb_bloodarena` (more than the
+  ticks run).
+
+### Verification (2026-12-02, Windows 10, MSVC 19.44, retail data)
+
+- `ctest -L bots` passed 4/4 in `dev` (server_bots 70 s) and in `debug`
+  (server_bots 540 s).
+- Six-bot, 90 s roam diagnostics (`dev`), skill 3:
+
+  | Map | Frags |
+  | --- | ---: |
+  | `bb_fields` | 39 |
+  | `bb_rooftop` | 31 |
+  | `bb_jgrave` | 35 |
+  | `bb_power` | 42 |
+  | `bb_dustbowl` | 28 |
+  | `bb_crypt` | 13 |
+  | `bb_bridge` | 7 |
+  | `bb_midgard` | 5 |
+  | `bb_condemned` | 3 |
+
+  `bb_bloodarena` reached 3 frags in 180 s. None of these runs had a bot failure,
+  a movement failure or a warning. Deaths exceed frags slightly: splash
+  suicides, as in the original rules.
+
+GPU, sanitizer, Linux/macOS and human-versus-bot LAN play are not covered (the
+graphical client does not build with MSVC here).
+
+### Known limits
+
+- No hearing, no alternate fire, no inventory items, no dodging of projectiles
+  and no ledge awareness while strafing (a bot can strafe off a ledge).
+- One skill level per server.
+- No Team or CTF goals; teammates are only excluded as targets.
+- About 15 players exceed the 60 Hz server step on this machine; a profile of
+  the per-player object update is the follow-up.
+- Bots wait for their navigation graph the first time a map is met (B2 limit;
+  cached afterwards).
+
+## B4 host controls (2026-12-02)
+
+Contract: [B4 host controls](../../contracts/bot_contracts.md#b4-host-controls).
+
+### Delivered
+
+- `MultiplayerSetup::bots` / `bot_skill`, validated in `request` and mapped to
+  `MultiplayerRules`.
+- Host page rows `Bots` (number) and `Bot skill` (Easy/Fair/Normal/Hard/Expert),
+  in `src/app/multiplayer_screen.{h,cpp}`.
+- Host pause-menu rows `Add bot` / `Remove bot`, in `src/app/network_frontend.cpp`.
+- `ServerSession`:
+  - a kept bot count (`bot_target`) and `evict_bot` for network admission;
+  - `set_bot_capacity`, called by `ServerNetwork::listen`;
+  - rate-limited returns of missing bots (`bot_refills`), with returning bots
+    reusing the lowest free profile;
+  - `bot_names()`.
+- LAN discovery offers count humans only.
+- Tests:
+  - `network.multiplayer_setup` covers the bot rows' rules mapping and bounds.
+  - `network.server_bots` adds the kept count: capacity four; a second human
+    evicts a bot, which does not return while the server is full, then returns
+    with its old name once the human leaves. An explicit removal lowers the count
+    for good.
+
+### Verification (2026-12-02, Windows 10, MSVC 19.44, `dev`, retail data)
+
+- `ctest -R 'bot|multiplayer_setup|rotation_session|server_death|match_rules|admission'`
+  passed 13/13.
+- `network.server_bots`, `network.admission_processes` and `network.discovery`
+  passed after the final link.
+- The graphical client still does not link with MSVC (shader header C2026), so
+  the new menu rows were compiled (the `network_frontend.cpp` and
+  `multiplayer_screen.cpp` objects) but not run here. The menu needs a manual
+  check on a platform where the client builds.
+
+### Known limits
+
+- Host-page bot values are not saved between runs, like the other host fields.
+- The in-session rows add or remove one bot at a time; no skill change in
+  session.
+- Bots are marked only by their name suffix (no roster bit).
+
+## Navigation cache and stalled item choice (2026-12-02)
+
+### Delivered
+
+- `NavigationGraph::serialize`/`deserialize` write and check a little-endian
+  image of a built graph. `navigation_key` hashes (SHA-256) the generator
+  version, agent, limits and every primary triangle; the server adds each
+  static obstacle's pose, dimensions, flags, kind and posed geometry.
+- The navigation worker loads `cache/navigation/<key>.b2nav` from the user
+  directory when present and valid, else generates and writes it atomically. A
+  refused file is reported, regenerated and replaced; a failed write is
+  reported and the generated graph still used. Counters cover loads, writes and
+  failures, also on the dedicated server's stop line.
+  `set_bot_navigation_cache(false)` turns it off.
+- Item choice no longer stalls bots. Before, a bot whose best pickup was
+  unreachable cleared its current route before trying to plan to it. The plan
+  failed and only that one pickup was remembered as unreachable. With two such
+  pickups the bot alternated between them four times a second and wiped every
+  roaming route, so it stood still. Now:
+  - a failed item plan keeps the current route;
+  - every unreachable pickup is skipped for 10 s;
+  - pickups in another graph component are not considered at all.
+
+### Findings
+
+- The cache made the start of the `network.server_bots` match repeatable,
+  which exposed the stall. In the old start the graph arrived after a varying
+  wall-clock delay, and runs usually passed. From the cache, all four bots froze
+  after the first fight: the same totals at 90 s and at 180 s, with one bot left
+  at 9.8 health beside unreachable health pickups.
+- `bb_crypt` has 83 graph components, so pickups out of a bot's reach are
+  common there.
+
+### Verification (2026-12-02, Windows 10, MSVC 19.44, `dev`, retail data)
+
+- `ctest -L bots` passed 4/4 twice in a row. The second run checks that
+  `network.server_bots` clears its own cache directory, since CTest keeps test
+  user directories between runs.
+- `network.bot_navigation` covers:
+  - an exact round trip (nodes, edges, costs, nearest, routes, re-serialized
+    bytes);
+  - keys that change with the agent, the limits and the geometry;
+  - refusal of a wrong key, truncation, trailing bytes, magic, format, edge
+    target, edge kind, edge range, node cell and limit violations, each leaving
+    an empty graph.
+- `network.server_bots`:
+  - `bb_crypt` generated in 1.55 s, then loaded from the cache in 0.08 s with
+    the same nodes and edges;
+  - a damaged file was refused, regenerated and replaced.
+- The 4-bot, 90 s skill-4 match on `bb_crypt`, before and after the item fix:
+
+  | Start | Frags before | Frags after | Sightings after |
+  | --- | ---: | ---: | ---: |
+  | Cached graph | 1 | 18 | 53 |
+  | Generated graph | 5 | 20 | 119 |
+
+- `bb_deathcanyon` (4 bots, 10 s): the first run generated the graph (33.5 s)
+  and wrote a 1.6 MB file. The second run loaded it at once; the whole run took
+  4.6 s of wall time.
+- The graphical client still fails to build with MSVC (shader header C2026), so
+  only the server and test targets were built.
+
+### Known limits
+
+- The cache is never pruned: one file per map, body and obstacle pose (about
+  0.1–1.6 MB each).
+- A change to the generator that keeps `navigation_generator_version` would
+  reuse stale graphs. The version must be raised with any change to generation
+  output.
+
+## All-maps soak (2026-12-02)
+
+`network_server_bot_tests soak <data> [seconds=300] [bots=6] [stuck limit=0]
+[map filter]` runs every retail `bb_*` map in one process. A bot is **stuck**
+when it is alive, sees no enemy and stays within 64 units for 10 s; each stall
+counts once and is printed with the bot's state (`BLOOD2_BOT_TRACE` adds a 5 s
+trace). The run fails on any bot, movement or control failure, any bot warning,
+a missing graph or too many stalls on one map. `-DBLOOD2_BOT_SOAK=ON` registers
+it as `network.bot_soak` (6 bots, 300 s, at most 5 stalls per map; about 35
+minutes). The `probe <data> <world> x y z hx hy hz` mode reports what a box
+overlaps (primary world, objects, floor below).
+
+### Bot fixes
+
+- **Pickups out of reach.** A route ending about 45 units short of a raised
+  pickup counted as "reached", dropped the item and picked it again. The bot now
+  walks the rest for 2 s (jumping if it is higher), then skips the pickup for
+  30 s if it is still there.
+- **Islands and pits.** Roaming drew random nodes from the whole graph, so a bot
+  on a small or one-way-entered area found no route and stood. Roaming now uses
+  strongly connected regions (drops are one-way): a large region roams itself; a
+  small one routes into a large region, else roams what it can reach. Only a bot
+  with no node, or at a dead end, walks directly toward a nearby node. A first
+  attempt that walked straight at the nearest large-region node made `bb_bridge`
+  worse (120 escapes into walls, frags 60 to 37) and was replaced.
+- **Unreachable first node.** A walk route now starts at its second node when the
+  body is within a cell and a step of the first.
+
+### Server fixes found by the soak
+
+These affect human players too:
+
+- **Session strings ran out.** Every map created 30,000–37,000 strings a minute
+  with six players while about 20 were live. Each took a permanent token, so
+  string creation failed after about two minutes; on `bb_bloodkeep` this showed
+  as bots unable to rejoin ("session string token limit"). Released handles are
+  now reused after a 16,384-release quarantine
+  ([contract](../../contracts/message_lifetime_contracts.md#session-strings)).
+- **Embedded tall spawns.** Three `bb_bloodkeep` markers sit in niches too low for
+  Gabriella; the body entered embedded and both the client prediction and the
+  server replay failed until the player was removed. `MoveObjectToGround` now
+  refuses an embedded network player, which takes the existing next-marker retry
+  ([contract](../../contracts/multiplayer_contracts.md)).
+- **Firing against a wall.** A player eye pressed against a surface made the
+  eye-alignment ray hit at the muzzle; the zero direction was refused as
+  `Invalid`, which removed the network player. The spread direction is now kept
+  ([contract](../../contracts/weapon_contracts.md)).
+- Failure messages now name the fire result, weapon and hand, and a removed bot's
+  warning includes its client and server body.
+
+### Results (Windows 10, MSVC 19.44, `dev`, retail data, 6 bots, 300 s per map)
+
+| Map | Frags before | Stalls before | Frags after | Stalls after |
+| --- | ---: | ---: | ---: | ---: |
+| `bb_area15` | 204 | 0 | 209 | 0 |
+| `bb_bloodarena` | 82 | 9 | 95 | 0 |
+| `bb_bloodkeep` | 70 | 22 | 157 | 0 |
+| `bb_bodies` | 152 | 0 | 159 | 0 |
+| `bb_bridge` | 71 | 14 | 55 | 5 |
+| `bb_brownstar` | 176 | 0 | 183 | 0 |
+| `bb_cabana` | 123 | 8 | 134 | 0 |
+| `bb_chosenarena` | 123 | 1 | 119 | 0 |
+| `bb_condemned` | 93 | 7 | 84 | 1 |
+| `bb_crypt` | 132 | 0 | 135 | 0 |
+| `bb_deathcanyon` | 125 | 3 | 128 | 0 |
+| `bb_drain` | 140 | 0 | 124 | 0 |
+| `bb_dustbowl` | 127 | 2 | 130 | 0 |
+| `bb_fields` | 156 | 0 | 162 | 0 |
+| `bb_jgrave` | 151 | 3 | 140 | 0 |
+| `bb_midgard` | 142 | 0 | 118 | 0 |
+| `bb_power` | 167 | 0 | 174 | 0 |
+| `bb_rooftop` | 129 | 3 | 110 | 0 |
+| **Total** | **2,363** | **72** | **2,416** | **6** |
+
+- "Before" also had bot removals on `bb_bloodkeep` (prediction failures, then
+  rejoins refused by the string limit); "after" has no failure or warning on any
+  map.
+- `ctest -L network`: 175/179 passed; the 4 not run are UI tests whose program
+  needs the graphical engine (MSVC shader header C2026).
+- Results depend on the maps run before in the same process (a lone
+  `bb_chosenarena` run had no stall where the full run once had six), but each
+  full sequence repeats exactly.
+
+### Known limits
+
+- `bb_bridge` keeps 5 stalls: bots that reach the bridge deck stand on a
+  world-model floor with no nodes (B2 samples only primary-world triangles), and
+  routes along a wall at z = −652 make no progress.
+- `bb_chosenarena`, `bb_dustbowl`, `bb_fields` and `bb_midgard` show no item goals;
+  their pickups are not recognised by `bot_item` or never score. Not yet checked.
+- The soak counts standing still, not wandering without purpose; frags are the
+  only quality signal.

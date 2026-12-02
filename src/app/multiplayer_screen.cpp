@@ -29,6 +29,12 @@ namespace OpenBlood2
                                   {"network.time", "Time"},
                                   {"network.first_limit", "First limit reached"},
                                   {"network.no_limit", "No limit"}};
+        constexpr Label bots{"network.bots", "Bots"};
+        constexpr Label skills[]{{"network.bot_easy", "Easy"},
+                                 {"network.bot_fair", "Fair"},
+                                 {"network.bot_normal", "Normal"},
+                                 {"network.bot_hard", "Hard"},
+                                 {"network.bot_expert", "Expert"}};
         struct CharacterLabel
         {
             unsigned resource;
@@ -305,6 +311,9 @@ namespace OpenBlood2
                            setup_.only_flag_scores);
                     toggle(TeamSize, {"network.scale_team_size", "Scale score by team size"}, setup_.use_team_size);
                 }
+                value(Bots, bots, std::to_string(setup_.bots));
+                if (setup_.bots)
+                    choice(BotSkill, {"network.bot_skill", "Bot skill"}, skills[setup_.bot_skill - 1]);
                 action(Rotation, "network.rotation", "Map rotation");
                 action(Start, "network.start_game", "Start game", !maps.empty());
                 break;
@@ -375,6 +384,9 @@ namespace OpenBlood2
             case Minutes:
                 maximum = int(MultiplayerRules::minute_limit);
                 return &setup_.minutes;
+            case Bots:
+                maximum = int(MultiplayerRules::bot_limit);
+                return &setup_.bots;
             case FlagValue:
                 return &setup_.flag_value;
             default:
@@ -463,6 +475,9 @@ namespace OpenBlood2
                 break;
             case TeamSize:
                 setup_.use_team_size = !setup_.use_team_size;
+                break;
+            case BotSkill:
+                setup_.bot_skill = (setup_.bot_skill - 1 + 5 + direction) % 5 + 1;
                 break;
             case AddMap:
             {

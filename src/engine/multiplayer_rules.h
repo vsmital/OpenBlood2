@@ -26,10 +26,17 @@ namespace OpenBlood2
         bool friendly_fire = true, negative_team_frags = true;
         bool only_flag_scores = false, use_team_size = false;
         std::uint32_t flag_value = 5;
+        // Server-hosted bots admitted at start and after every rotation. They
+        // share the 16 player slots; at least one slot stays for a human.
+        std::uint32_t bots = 0;
+        static constexpr std::uint32_t bot_limit = 15;
+        // Bot skill, 1 (easy) to 5 (hard): reaction, aim, turning, vision, awareness.
+        std::uint32_t bot_skill = 3;
         bool valid() const
         {
             return end >= MatchEnd::Frags && end <= MatchEnd::Never && frags <= frag_limit && minutes <= minute_limit &&
-                   flag_value <= frag_limit && following_maps.size() < 50;
+                   flag_value <= frag_limit && following_maps.size() < 50 && bots <= bot_limit && bot_skill >= 1 &&
+                   bot_skill <= 5;
         }
     };
     // Selected BloodServerShell::UpdateMultiplayer: TIME first, FRAGSANDTIME
@@ -91,6 +98,10 @@ namespace OpenBlood2
             rules.flag_value = number;
         else if (option == "--time-limit" && number <= MultiplayerRules::minute_limit)
             rules.minutes = number;
+        else if (option == "--bots" && number <= MultiplayerRules::bot_limit)
+            rules.bots = number;
+        else if (option == "--bot-skill" && number >= 1 && number <= 5)
+            rules.bot_skill = number;
         else
             return false;
         return true;

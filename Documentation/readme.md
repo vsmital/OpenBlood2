@@ -19,6 +19,7 @@
 | [Network collision/environment](implementation/reports/m9_collision_transport.md) | Client-owned DAT geometry, volume properties and atomic object/collision reception. |
 | [Independent client movement](implementation/reports/m9_movement_services.md) | Server-independent CMoveMgr, replica prediction and original report cadence. |
 | [Reusable network client](implementation/reports/m9_network_client.md) | Independent admission, world/movement/HUD/camera endpoint and monotonic presentation clock. |
+| [Multiplayer bots](contracts/bot_contracts.md) | Server-hosted opponents: headless clients, generated navigation and a Bloodbath brain; lots B1–B4 ([B1–B4 report](implementation/reports/m9_bots.md)). |
 | [Graphical network frontend](implementation/reports/m9_network_frontend.md) | Direct IPv4 connection, single-simulation host, independent rendered world/HUD and fixed-tick input. |
 | [Independent weapon runtime](implementation/reports/m9_weapon_services.md) | CViewWeapon service boundary, unchanged synchronous solo bridge and independent retail animation tests. |
 | [Private network weapon loadout](implementation/reports/m9_weapon_loadout.md) | Addressed two-hand state, mode-specific ammo and permissions, atomic resource loading and remote draw/rest views. |

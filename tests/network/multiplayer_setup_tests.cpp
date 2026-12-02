@@ -45,6 +45,19 @@ namespace
         setup.frags = -1;
         CHECK(!setup.request(true, request, error));
         setup.frags = 25;
+        // Bots (lot B4): host rows become the shared --bots/--bot-skill rules.
+        CHECK(setup.request(true, request, error) && request.network_rules.bots == 0 &&
+              request.network_rules.bot_skill == 3);
+        setup.bots = 5;
+        setup.bot_skill = 4;
+        CHECK(setup.request(true, request, error) && request.network_rules.bots == 5 &&
+              request.network_rules.bot_skill == 4 && request.network_rules.valid());
+        setup.bots = 16;
+        CHECK(!setup.request(true, request, error));
+        setup.bots = 5;
+        setup.bot_skill = 6;
+        CHECK(!setup.request(true, request, error));
+        setup.bot_skill = 3;
         setup.name[0] = '\0';
         CHECK(!setup.request(false, request, error));
         setup.name[0] = 'P';

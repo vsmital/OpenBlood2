@@ -1,0 +1,140 @@
+#pragma once
+#include "client/hud_values.h"
+#include "client/network_movement.h"
+#include "engine/navigation.h"
+#include "net/admission.h"
+#include "net/player_commands.h"
+#include "net/player_events.h"
+#include <array>
+#include <deque>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace OpenBlood2
+{
+    // What a bot wants this tick: the same inputs a human client samples. The
+    // brain (a later lot) writes it; B1 keeps the default idle intent. An absent
+    // aim keeps the current view, which server rotation events also update.
+    struct BotIntent
+    {
+        MovementInput input;
+        std::optional<PlayerRotation> aim;
+        bool primary = false, alternate = false;
+    };
+
+    // Lot B3 memory: only what a client receives (roster, private stats and
+    // loadout, the 20 Hz snapshot) plus its own line-of-sight queries.
+    struct BotMind
+    {
+        std::vector<Net::RosterPlayer> roster;
+        DBYTE mode = 1;
+        std::optional<PlayerStats> stats;
+        ObjectId target;            // The enemy fought or chased.
+        DVector seen{}, seen_velocity{};
+        std::uint64_t seen_tick = 0, acquired_tick = 0;
+        bool visible = false, chasing = false, aiming = false;
+        float error_yaw = 0, error_pitch = 0;
+        int strafe = 1;
+        std::uint64_t next_sight = 0, next_think = 0, next_error = 0, strafe_until = 0, switch_tick = 0;
+        std::array<std::uint64_t, 16> empty_until{}; // Weapon slots seen without ammunition.
+        ObjectId item;              // Pickup being collected.
+        // Pickups no route reached, each skipped until its tick (expired entries
+        // are dropped on the next item choice, so the list stays within the pickups).
+        std::vector<std::pair<ObjectId, std::uint64_t>> ignored;
+        DVector goal{};             // Chase or item route goal.
+        std::uint64_t approach_until = 0; // Direct approach to the item once its route ends.
+    };
+
+    // One in-process headless client. It owns only client-side state: CMoveMgr
+    // prediction over the shared collision replica, the private loadout it was
+    // sent and its input sequences. It never reads or writes server objects;
+    // ServerSession exchanges the same values a NetworkClient exchanges with an
+    // admitted peer, without encoding them.
+    struct Bot
+    {
+        explicit Bot(const ClientCollisionWorld& collision) : movement(collision) {}
+        Net::JoinProfile profile;
+        Net::Joined joined;
+        NetworkMovement movement;
+        BotIntent intent;
+        float yaw = 0, pitch = 0;
+        // Server values already handed to the prediction.
+        std::optional<Net::MovementSetup> setup;
+        std::uint64_t setup_seen = 0, ack_seen = 0;
+        std::uint64_t impulse_force = 0, impulse_cursor = 0;
+        std::deque<Net::MovementImpulse> impulses;
+        // Latest private loadout and the event sequence that issued it; weapon
+        // frames name that sequence like NetworkWeapons::state_sequence.
+        std::optional<Net::WeaponLoadout> loadout;
+        std::uint64_t loadout_sequence = 0, weapon_frames = 0;
+        std::uint64_t command_sequence = 0, command_acknowledged = 0;
+        std::deque<Net::CommandAction> commands;
+        bool changing_level = false;
+        unsigned dead_ticks = 0;
+        // Navigation (B2). Roaming is the idle behaviour until the brain (B3);
+        // its draws use the bot's own generator, never a game or FX sequence.
+        bool roam = true;
+        std::minstd_rand random;
+        std::vector<std::uint32_t> route; // Graph nodes; `next` is the one steered to.
+        std::size_t next = 0;
+        std::uint32_t goal = UINT32_MAX;
+        unsigned replans = 0, progress_ticks = 0, idle_ticks = 0;
+        // Leaving a graph island or an off-graph spot: the node walked to directly.
+        std::uint32_t escape = UINT32_MAX;
+        std::uint64_t escape_since = 0; // Last gain toward it; five seconds without one ends it.
+        float escape_progress = 0;
+        float progress = 0; // Best horizontal distance to the steered node.
+        BotMind mind;
+        void clear_route()
+        {
+            route.clear();
+            next = 0;
+            goal = UINT32_MAX;
+            replans = progress_ticks = 0;
+            progress = 0;
+        }
+        // Clears every per-world value; the profile and intent survive rotation.
+        void reset()
+        {
+            joined = {};
+            yaw = pitch = 0;
+            setup.reset();
+            setup_seen = ack_seen = impulse_force = impulse_cursor = 0;
+            impulses.clear();
+            loadout.reset();
+            loadout_sequence = weapon_frames = command_sequence = command_acknowledged = 0;
+            commands.clear();
+            changing_level = false;
+            dead_ticks = 0;
+            clear_route();
+            idle_ticks = 0;
+            escape = UINT32_MAX;
+            escape_since = 0;
+            mind = {};
+        }
+    };
+
+    // One navigation generation, owned by its worker thread until collected: a
+    // copy of the primary geometry, the static obstacle scene and the result.
+    struct BotNavigationJob
+    {
+        std::shared_ptr<const CollisionWorld> primary;
+        NavigationAgent agent;
+        ClientCollisionWorld scene;
+        NavigationGraph graph;
+        std::string error;
+        bool built = false;
+        // Cache directory (empty: no cache) and what the worker did with it.
+        std::filesystem::path cache;
+        bool cache_loaded = false, cache_written = false;
+        std::string cache_error; // A refused or unwritable cache file; the graph is still built.
+    };
+
+    // Original Chosen names in character order; the bot suffix keeps roster
+    // entries distinguishable without a protocol change.
+    Net::JoinProfile bot_profile(std::uint64_t index);
+} // namespace OpenBlood2

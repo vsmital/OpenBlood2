@@ -44,6 +44,8 @@ namespace OpenBlood2
             FlagValue,
             OnlyFlags,
             TeamSize,
+            Bots,
+            BotSkill,
             Rotation,
             AddMap,
             ClearRotation,
