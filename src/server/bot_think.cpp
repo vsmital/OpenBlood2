@@ -227,6 +227,17 @@ namespace OpenBlood2
         const auto& body = bot.movement.movement().body;
         auto eye = body.position;
         eye.y += bot.movement.setup().eye_level;
+        // A pickup's position is its model origin near the floor, while graph nodes
+        // are standing body centres about a half-height above it; nearest() refuses
+        // nodes more than a step above the query, so look a pickup up at body height
+        // (then at its own position, for one hanging in the air).
+        const auto item_node = [&](DVector at)
+        {
+            auto lifted = at;
+            lifted.y += bot_navigation_.agent().half.y;
+            const auto node = bot_navigation_.nearest(lifted);
+            return node != UINT32_MAX ? node : bot_navigation_.nearest(at);
+        };
         if (mind.target && !mind.visible && ticks_ > mind.seen_tick + 360)
         {
             mind.target = {}; // Forgotten after six unseen seconds.
@@ -404,7 +415,7 @@ namespace OpenBlood2
                     // Another graph component is never reachable: skip it without a route search.
                     if (start != UINT32_MAX)
                     {
-                        const auto node = bot_navigation_.nearest(object.pose.position);
+                        const auto node = item_node(object.pose.position);
                         if (node == UINT32_MAX || bot_navigation_.nodes()[node].component !=
                                                       bot_navigation_.nodes()[start].component)
                             continue;
@@ -423,7 +434,7 @@ namespace OpenBlood2
                     // A failed plan keeps the current route (plan_bot_route replaces
                     // it only on success): clearing it first let two unreachable
                     // pickups wipe every roaming route four times a second.
-                    const auto node = bot_navigation_.nearest(at);
+                    const auto node = item_node(at);
                     if (node != UINT32_MAX && plan_bot_route(bot, node))
                     {
                         mind.item = pick;
@@ -446,7 +457,7 @@ namespace OpenBlood2
                     if (!spots.empty())
                     {
                         const auto spot = spots[bot.random() % spots.size()];
-                        const auto node = bot_navigation_.nearest(spot);
+                        const auto node = item_node(spot);
                         if (node != UINT32_MAX && flat(body.position, spot) > 256)
                             plan_bot_route(bot, node);
                     }

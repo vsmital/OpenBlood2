@@ -509,8 +509,14 @@ These affect human players too:
 - `bb_bridge` keeps 5 stalls: bots that reach the bridge deck stand on a
   world-model floor with no nodes (B2 samples only primary-world triangles), and
   routes along a wall at z = −652 make no progress.
-- `bb_chosenarena`, `bb_dustbowl`, `bb_fields` and `bb_midgard` show no item goals;
-  their pickups are not recognised by `bot_item` or never score. Not yet checked.
+- (Fixed 2026-12-02.) `bb_chosenarena`, `bb_dustbowl`, `bb_fields` and `bb_midgard`
+  showed no item goals. The pickups were recognised, but a pickup's origin sits
+  near the floor and `nearest()` refuses nodes more than a step above the query,
+  so most pickups on every map found no node (191 of 207 on five maps checked).
+  Pickups are now looked up at standing body height. A soak afterwards: pickup
+  goals 1,349 to 2,640 over all maps, stalls 5 to 2 (`bb_bridge` 5 to 0), frags
+  2,251 to 2,195. `bb_fields` still has about one: on its open ground the
+  distance falloff leaves little worth the walk (tuning, not a lookup failure).
 - The soak counts standing still, not wandering without purpose; frags are the
   only quality signal.
 

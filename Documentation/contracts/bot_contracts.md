@@ -286,6 +286,10 @@ they are tuning kept in `bot_brain.cpp`.
      the pickup (a raised stand, a niche), the bot walks the rest directly for two
      seconds, jumping if it is higher than a step; a pickup still there is then
      skipped for 30 s. A pickup counts as collected only when it disappears.
+     A pickup is looked up on the graph at standing body height above its origin
+     (nodes are body centres; the origin is near the floor), then at the origin.
+     Before 2026-12-02 most pickups found no node, which left four large maps
+     with no item goals at all.
   4. **Roam:** half the time toward a random pickup (where players meet),
      otherwise the B2 random node.
   - Route following moves relative to the aimed view when the bot is fighting.
