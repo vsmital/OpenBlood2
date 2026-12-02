@@ -1,0 +1,75 @@
+# Client frame cost with several players
+
+Snapshot of 2026-12-02. Playing Bloodbath with 6 bots on an RTX 3060 Ti gave
+about 116–130 fps (about 980 fps with no other players), while the GPU mostly
+waited. This report covers the measurement, the changes and what remains.
+
+## Method
+
+- Windows 10, MSVC 19.44, `dev` build (RelWithDebInfo, `/Ob1`), retail data,
+  `multi/bb_bloodkeep`, 6 bots at skill 3.
+- Frame rate: `blood2 --connect 127.0.0.1 --frames 3600` against
+  `blood2-server --bots 6`, from the log's world-ready and session-end times.
+  Fights vary between runs, so single runs spread by 30 % or more.
+- Breakdown: a throwaway sampling profiler (suspend the client's main thread
+  about every millisecond, `StackWalk64` and DbgHelp symbols, exclusive,
+  inclusive and caller tables over 40 s, about 13,000 samples). It is not kept
+  in the tree.
+
+## Where the time went (before)
+
+| Share | What |
+| ---: | --- |
+| 30 % | Pose packets: each (at most seven objects, about 950 a second) copied the whole client world twice, re-validated every object and rebuilt the collision scene |
+| 13 % | Effect sprite batching: an out-of-line quaternion rotation per sprite corner |
+| 10 % | Audio mixing, including sample loops for voices beyond their outer radius |
+| 8–9 % | Model lighting shadow rays through the world tree |
+| about 8 % | Heap allocation spread over the above |
+
+Comparison of hosting: in-game host 116 fps, dedicated server 130 fps, so the
+in-process server and bots were not the main cost.
+
+## Changes
+
+1. **Pose packets commit once per burst** (`NetworkWorldReceiver::stage` and
+   `commit`). Every per-packet check is unchanged; motions and interpolation
+   history are staged and applied as one frame, and history advances only on a
+   successful commit. `NetworkClient` commits before any other message and after
+   its poll loop, so acknowledgements, effects and membership see the same world
+   order as before.
+2. **Sprite batching uses an inline rotation** (`engine/presentation_math.h`)
+   with the same operations in the same order as `rotate_vector`;
+   `sprite_view.presentation_math` checks 200,000 rotations bit for bit. The
+   shared helpers stay out of line for client/server prediction parity.
+3. **Silent in-memory voices skip their sample loop.** Finite samples times a
+   zero gain leave every mixed value unchanged; the cursor and loop count still
+   advance, and streamed voices still read so archive failures are detected.
+
+A fourth attempt, per-draw world boxes to let shadow rays skip far world
+models, did not reduce the lighting cost (the main level's single tree
+dominates) and was reverted.
+
+## Results
+
+| Share of the client main thread | Before | After |
+| --- | ---: | ---: |
+| Pose packets | 29.6 % | 2.1 % |
+| Sprite batching (with its rotations) | 13.1 % | 6.2 % |
+| Audio mixing | 10.3 % | 4.0 % |
+| Whole network client | 50.2 % | 26.0 % |
+
+Frame rate in the same setup: about 130 fps before, 157 and 262 fps in two runs
+after. The full suite passes (1,645 tests; `network.ctf_capture_processes` and
+`network.ctf_endpoints` can fail under `ctest -j6` load and pass serially).
+
+## Remaining cost and options
+
+- Model lighting is now the largest single item (about 15 % inclusive): every
+  moving model resamples all static lights and traces a shadow ray per light
+  each frame. Resampling at the network pose rate, or reusing a sample within a
+  small movement, would cut it but changes the rendered lighting slightly and
+  needs a lighting-contract decision.
+- Reliable world updates (`receive(WorldUpdate)`, about 6 %) still rebuild the
+  whole world and collision scene per update.
+- The `dev` build does not inline small math helpers; a Release build is faster
+  without code changes.

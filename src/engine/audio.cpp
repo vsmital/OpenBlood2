@@ -402,7 +402,12 @@ namespace OpenBlood2
             v.right = gain * (v.request.space != SoundSpace::Spatial ? 1 : std::sqrt((1 + pan) * .5f));
             const auto& clip = *v.clip;
             const double increment = double(clip.rate) / rate;
-            for (std::size_t frame = 0; frame < count; ++frame)
+            // A silent in-memory voice (beyond its outer radius, or zero volume) adds
+            // finite samples times zero, which leaves every mixed value unchanged; only
+            // its cursor advances below. Streamed voices still read, so a failing
+            // archive is still detected.
+            const bool silent = v.left == 0 && v.right == 0 && !clip.stream;
+            for (std::size_t frame = 0; !silent && frame < count; ++frame)
             {
                 auto cursor = v.cursor + frame * increment;
                 if (v.request.loop)

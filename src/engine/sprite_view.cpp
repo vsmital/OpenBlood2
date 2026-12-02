@@ -1,6 +1,7 @@
 #include "engine/sprite_view.h"
 #include "engine/collision.h"
 #include "engine/mark_clip.h"
+#include "engine/presentation_math.h"
 #include <algorithm>
 #include <cmath>
 namespace OpenBlood2
@@ -314,6 +315,10 @@ namespace OpenBlood2
         batched_draws.clear();
         batch_slices.clear();
         const auto first_batch = mesh.ranges.size();
+        std::size_t added = 0;
+        for (const auto& draw : draws)
+            added += mesh.ranges[draw.range].count;
+        mesh.vertices.reserve(mesh.vertices.size() + added);
         for (const auto& draw : draws)
         {
             const auto source = mesh.ranges[draw.range].first, count = mesh.ranges[draw.range].count;
@@ -335,8 +340,9 @@ namespace OpenBlood2
             batch_slices.push_back(slice);
             for (std::uint32_t i = source; i < source + count; ++i)
             {
+                // Bit-identical inline rotate_vector/vector_add (presentation_math.h).
                 auto vertex = mesh.vertices[i];
-                vertex.position = vector_add(draw.position, rotate_vector(vertex.position, draw.rotation));
+                vertex.position = presentation::add(draw.position, presentation::rotate(vertex.position, draw.rotation));
                 mesh.vertices.push_back(vertex);
             }
             range.count += count;

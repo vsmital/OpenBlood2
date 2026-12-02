@@ -1,5 +1,10 @@
 #include "app/sprite_scene.h"
 #include "sprite_view_fixture.h"
+#include "engine/presentation_math.h"
+#include <bit>
+#include <cstdint>
+#include <iostream>
+#include <random>
 #include <cmath>
 #include <limits>
 using namespace OpenBlood2;
@@ -128,13 +133,40 @@ namespace
         }
         return true;
     }
+    // The inline presentation copies are bit-identical to the shared helpers.
+    bool presentation_math(const char*)
+    {
+        std::minstd_rand random(20261202);
+        const auto draw = [&](float range)
+        { return (float(random()) / float(random.max()) * 2 - 1) * range; };
+        const auto same = [](DVector a, DVector b)
+        {
+            return std::bit_cast<std::uint32_t>(a.x) == std::bit_cast<std::uint32_t>(b.x) &&
+                   std::bit_cast<std::uint32_t>(a.y) == std::bit_cast<std::uint32_t>(b.y) &&
+                   std::bit_cast<std::uint32_t>(a.z) == std::bit_cast<std::uint32_t>(b.z);
+        };
+        for (int i = 0; i < 200000; ++i)
+        {
+            const DVector v{draw(4096), draw(4096), draw(4096)}, p{draw(8192), draw(8192), draw(8192)};
+            DRotation q{{draw(1), draw(1), draw(1)}, draw(1)};
+            const float n = std::sqrt(q.m_Vec.x * q.m_Vec.x + q.m_Vec.y * q.m_Vec.y + q.m_Vec.z * q.m_Vec.z +
+                                      q.m_Spin * q.m_Spin);
+            if (n > 1e-3f)
+                q = {vector_scale(q.m_Vec, 1 / n), q.m_Spin / n};
+            CHECK(same(presentation::rotate(v, q), rotate_vector(v, q)));
+            CHECK(same(presentation::add(p, presentation::rotate(v, q)), vector_add(p, rotate_vector(v, q))));
+        }
+        std::cout << "Presentation math: 200,000 rotations bit-identical to rotate_vector\n";
+        return true;
+    }
 } // namespace
 int main(int argc, char** argv)
 {
     if (argc != 3)
         return 2;
     const std::string name = argv[1];
-    return (name == "geometry"   ? geometry(argv[2])
+    return (name == "geometry"            ? geometry(argv[2])
+            : name == "presentation_math" ? presentation_math(argv[2])
             : name == "failures" ? failures(argv[2])
                                  : name == "subway" && subway(argv[2]))
                ? 0

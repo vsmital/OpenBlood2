@@ -20,6 +20,8 @@ Reported from manual play, tracked here until done:
    30 % of the frame receiving snapshots (whole-world copies and collision
    re-validation per snapshot), 13 % rebuilding effect sprites and 9 % on model
    lighting; about 116–130 fps against about 980 fps with no other players.
+   Partly done: pose batching, sprite batching and silent-voice mixing
+   ([client frame cost](client_frame_cost.md)); model lighting remains.
    Hosting in-process adds about 12 %.
 
 Other known gaps (alternate fire, item use, world-model floors, ladders, Team
