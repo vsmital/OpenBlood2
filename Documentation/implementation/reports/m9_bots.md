@@ -2,6 +2,29 @@
 
 Contract: [bot contracts](../../contracts/bot_contracts.md).
 
+## Open items (2026-12-02)
+
+Reported from manual play, tracked here until done:
+
+1. **Kill messages show `%s` (bug).** The kill notices in the upper-left corner
+   print the placeholder instead of the bot's (or victim's) name. Find where the
+   notice text is formatted from the original string and why the names are not
+   substituted.
+2. **Review bot difficulty.** Recheck the five skill levels (`bot_skill` in
+   `src/server/bot_brain.cpp`); easy and fair feel too strong. Consider relaxing
+   their reaction, aim error, turn rate, vision and hearing, and loading the
+   values from an optional bounded config file so they can be tuned without a
+   rebuild.
+3. **Client frame time with several players.** A profile with 6 players on
+   `bb_bloodkeep` (client joined to a dedicated server, `dev` build) spends about
+   30 % of the frame receiving snapshots (whole-world copies and collision
+   re-validation per snapshot), 13 % rebuilding effect sprites and 9 % on model
+   lighting; about 116–130 fps against about 980 fps with no other players.
+   Hosting in-process adds about 12 %.
+
+Other known gaps (alternate fire, item use, world-model floors, ladders, Team
+and CTF goals) are listed in each lot's known limits below.
+
 ## Delivered
 
 - `src/server/bots.{h,cpp}`:
