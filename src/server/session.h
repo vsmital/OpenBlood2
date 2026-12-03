@@ -173,6 +173,11 @@ namespace OpenBlood2
         {
             return bot_navigation_;
         }
+        // The graph's obstacle scene: primary world plus the static world models (diagnostics).
+        const ClientCollisionWorld& bot_static_scene() const
+        {
+            return bot_static_scene_;
+        }
         // Rideable lifts of the current graph (diagnostics).
         const std::vector<BotLift>& bot_lifts() const
         {
@@ -394,6 +399,7 @@ namespace OpenBlood2
         void add_bot_lifts(); // Lift links for a newly arrived graph (before its regions).
         std::vector<ObjectId> bot_usable_doors() const; // Doors a body opens where it stands.
         bool plan_bot_route(Bot&, std::uint32_t goal);
+        std::uint32_t bot_start_node(const Bot&) const; // Nearest node a body sweep reaches.
         bool probe_bot_edge(const Bot&, std::uint32_t from, const NavigationEdge&);
         void steer_bot(Bot&, MovementInput&);
         void steer_bot_lift(Bot&, std::uint32_t edge, MovementInput&);

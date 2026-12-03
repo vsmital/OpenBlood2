@@ -749,6 +749,32 @@ namespace OpenBlood2
         return true;
     }
 
+    void NavigationGraph::near(DVector position, std::vector<std::uint32_t>& out) const
+    {
+        out.clear();
+        if (nodes_.empty() || !physics_vector(position))
+            return;
+        const auto cx = std::int32_t(std::lround((position.x - origin_.x) / spacing_));
+        const auto cz = std::int32_t(std::lround((position.z - origin_.z) / spacing_));
+        std::vector<std::pair<float, std::uint32_t>> found;
+        for (std::int32_t x = cx - 2; x <= cx + 2; ++x)
+            for (std::int32_t z = cz - 2; z <= cz + 2; ++z)
+            {
+                const auto cell = cells_.find(cell_key(x, z));
+                if (cell == cells_.end())
+                    continue;
+                for (const auto n : cell->second)
+                {
+                    const auto& p = nodes_[n].position;
+                    if (p.y - position.y > agent_.step + 2 || position.y - p.y > 2 * agent_.half.y)
+                        continue;
+                    found.emplace_back(horizontal(p, position) + std::abs(p.y - position.y), n);
+                }
+            }
+        std::sort(found.begin(), found.end());
+        for (const auto& [distance, n] : found)
+            out.push_back(n);
+    }
     std::uint32_t NavigationGraph::nearest(DVector position) const
     {
         if (nodes_.empty() || !physics_vector(position))

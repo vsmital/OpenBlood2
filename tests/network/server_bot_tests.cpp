@@ -810,6 +810,59 @@ namespace
         std::cout << "Retail bb_bridge door: opened with USE through its trigger and passed\n";
         return true;
     }
+    // Diagnostic: the graph edges near a segment, and a body sweep along the segment
+    // in the graph's obstacle scene (what generation saw), with what it hits.
+    bool crossing(const char* data, const char* world, DVector from, DVector to)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 1;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, world, GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        const auto& graph = session.bot_navigation();
+        const auto a = graph.nearest(from), b = graph.nearest(to);
+        std::cout << "nodes " << a << " and " << b;
+        if (a != UINT32_MAX && b != UINT32_MAX)
+        {
+            const auto& pa = graph.nodes()[a].position;
+            const auto& pb = graph.nodes()[b].position;
+            std::cout << " at " << pa.x << ',' << pa.y << ',' << pa.z << " / " << pb.x << ',' << pb.y << ',' << pb.z;
+            std::vector<std::uint32_t> path;
+            std::cout << "; route " << (graph.route(a, b, path) ? path.size() : 0) << " nodes";
+            for (std::size_t i = 1; i < path.size(); ++i)
+            {
+                const auto& p = graph.nodes()[path[i - 1]].position;
+                const auto& q = graph.nodes()[path[i]].position;
+                const auto* e = graph.edge(path[i - 1], path[i]);
+                std::cout << "\n  " << p.x << ',' << p.y << ',' << p.z << " -> " << q.x << ',' << q.y << ',' << q.z
+                          << " kind " << int(e->kind);
+            }
+        }
+        std::cout << '\n';
+        const auto& scene = session.bot_static_scene();
+        const auto half = graph.agent().half;
+        const ClientObjectId nobody{scene.frame().world, {}};
+        ClientCollisionHit hit;
+        const auto query = scene.sweep(nobody, from, to, half, hit, ObjectId{}, .01, StartOverlap::Leave);
+        std::cout << "static scene sweep: " << (query == CollisionQuery::Hit ? "hit" : "miss") << " fraction "
+                  << hit.fraction << " object " << hit.object.slot << " start_solid " << hit.start_solid << " normal "
+                  << hit.normal.x << ',' << hit.normal.y << ',' << hit.normal.z << "; scene objects "
+                  << scene.frame().objects.size() << '\n';
+        for (const auto& object : scene.frame().objects)
+            if (std::abs(object.position.x - (from.x + to.x) / 2) < 200 &&
+                std::abs(object.position.z - (from.z + to.z) / 2) < 200)
+                std::cout << "  static object " << object.id.slot << " at " << object.position.x << ','
+                          << object.position.y << ',' << object.position.z << " dims " << object.dimensions.x << ','
+                          << object.dimensions.y << ',' << object.dimensions.z << " flags " << std::hex
+                          << object.flags << std::dec << (object.shape ? " shape" : "") << '\n';
+        return true;
+    }
     // Diagnostic: per Bloodbath map, the world models and containers bots may meet,
     // with the walkable (normal.y >= 0.5) top area of each class against the primary
     // world's, which is the only geometry navigation nodes sample.
@@ -1468,6 +1521,11 @@ int main(int argc, char** argv)
     if (argc >= 3 && argc <= 7 && std::string_view(argv[1]) == "soak")
         return soak(argv[2], argc > 3 ? unsigned(std::atoi(argv[3])) : 300, argc > 4 ? unsigned(std::atoi(argv[4])) : 6,
                     argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? argv[6] : nullptr)
+                   ? 0
+                   : 1;
+    if (argc == 10 && std::string_view(argv[1]) == "crossing") // crossing <data> <world> x y z x y z
+        return crossing(argv[2], argv[3], {float(std::atof(argv[4])), float(std::atof(argv[5])), float(std::atof(argv[6]))},
+                        {float(std::atof(argv[7])), float(std::atof(argv[8])), float(std::atof(argv[9]))})
                    ? 0
                    : 1;
     if (argc == 3 && std::string_view(argv[1]) == "door")

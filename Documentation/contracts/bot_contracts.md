@@ -139,6 +139,13 @@ file is read; generated graphs are cached in the user directory (below).
 - **Bounds and determinism.** Generation is deterministic for the same geometry and
   agent, and bounded by node, edge and probe limits. Exceeding a limit keeps no
   partial graph. Weakly connected components are recorded per node.
+- **Route start (2026-12-03).** A route starts at the closest node (two cells
+  around, the `nearest` height window, `NavigationGraph::near`) that a body sweep
+  from where the bot stands reaches, lifted by a step so stairs are not walls; at
+  most eight are tried, and none reachable keeps `nearest`. The plain nearest node
+  can stand behind a thin wall when the near side has none in the window
+  (bb_bridge's poster panel): a bot then pushed into the wall without leaving its
+  start node, so no edge was ever blocked (one bot for 200 s).
 - **Runtime proofs.** Before a bot relies on a route, each jump or drop edge on it
   is flown once with the real client movement: a scratch `ClientCollisionWorld`
   holding the primary world, the static obstacles and a copy of the bot's collider,

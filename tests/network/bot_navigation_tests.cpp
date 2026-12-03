@@ -87,6 +87,22 @@ namespace
               std::abs(graph.nodes()[tower].position.y - 341) < 1);
         CHECK(graph.nearest(graph.nodes()[ledge].position) == ledge);
         CHECK(graph.nearest({0, 5000, 0}) == UINT32_MAX);
+        // near(): nearest()'s candidates, closest first.
+        {
+            std::vector<std::uint32_t> around;
+            const DVector at{7, 45, -11};
+            graph.near(at, around);
+            CHECK(!around.empty() && std::find(around.begin(), around.end(), graph.nearest(at)) != around.end());
+            const auto d = [&](std::uint32_t n)
+            {
+                const auto& p = graph.nodes()[n].position;
+                return std::hypot(p.x - at.x, p.z - at.z) + std::abs(p.y - at.y);
+            };
+            for (std::size_t i = 1; i < around.size(); ++i)
+                CHECK(d(around[i - 1]) <= d(around[i]));
+            graph.near({0, 5000, 0}, around);
+            CHECK(around.empty());
+        }
 
         // Up the step by walking, up the ledge only by jumping.
         std::vector<std::uint32_t> path;

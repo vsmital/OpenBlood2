@@ -678,10 +678,35 @@ namespace OpenBlood2
         }
         return false;
     }
+    std::uint32_t ServerSession::bot_start_node(const Bot& bot) const
+    {
+        // The closest node a body can walk to straight from where it stands: the
+        // plain nearest one can stand behind a thin wall (bb_bridge's poster panel,
+        // whose near side has no node within the window), and a route starting
+        // there pushes into the wall for ever. Swept a step up so stairs are not
+        // walls; at most eight candidates; none reachable keeps the nearest.
+        const auto& graph = bot_navigation_;
+        const auto& body = bot.movement.movement().body;
+        std::vector<std::uint32_t> candidates;
+        graph.near(body.position, candidates);
+        const auto& setup = bot.movement.setup();
+        const ClientObjectId self{setup.owner.world, setup.owner.object};
+        const DVector lift{0, graph.agent().step, 0};
+        for (std::size_t i = 0; i < candidates.size() && i < 8; ++i)
+        {
+            ClientCollisionHit hit;
+            if (bot_collision_.world().sweep(self, vector_add(body.position, lift),
+                                             vector_add(graph.nodes()[candidates[i]].position, lift),
+                                             body.dimensions, hit, ObjectId{}, .01,
+                                             StartOverlap::Leave) == CollisionQuery::Miss)
+                return candidates[i];
+        }
+        return graph.nearest(body.position);
+    }
     bool ServerSession::plan_bot_route(Bot& bot, std::uint32_t goal)
     {
         const auto& body = bot.movement.movement().body;
-        const auto start = bot_navigation_.nearest(body.position);
+        const auto start = bot_start_node(bot);
         std::vector<std::uint32_t> path;
         // Jump and drop edges are proven once with the real movement before a
         // bot relies on them; a failed one is blocked and the route replanned.

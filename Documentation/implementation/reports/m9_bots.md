@@ -697,11 +697,15 @@ All-maps soak with the width rule: passed, frags 2,215 (2,242 before), pickup go
 4 × 128 × 128 panel at 3038, -88, -1216 (object 69) across a walk edge. This
 paragraph first called it a closed `RotatingDoor`; the probe's class column
 (added with the door step) shows it is `pr0n03`, a `CDestructableBrush` poster.
-It is a static obstacle of the graph, yet a walk edge crosses it and the server
-blocks the bot there: the client replica's collision and the server's disagree
-about this panel. Without floors the same stall appeared (125 s), so it predates
-generator 2; whether a run meets it decides much of the map's score (25 to 64
-frags across runs). It is still open (see Doors below).
+A suspected client/server collision mismatch was ruled out: the panel is in the
+graph's obstacles and a body sweep stops at it (`crossing` diagnostic). The cause is
+the route's start node: against the panel's near face (x 3052) no node lies within
+the nearest-node window on that side, so `nearest` picked one at x 3008 behind the
+panel. The bot steered straight at it, never left its start node (so no edge could
+be blocked) and replanned the same route for 200 s. Since 2026-12-03 a route starts
+at the closest node a body sweep reaches (`bot_start_node`, below). Without floors
+the same stall appeared (125 s); whether a run met it decided much of the map's
+score (25 to 64 frags across runs).
 
 ### Lifts (2026-12-03)
 
@@ -764,3 +768,17 @@ along its route, which the original branch relays through the door's trigger.
 
 Not handled: bb_midgard's `powerlift` and `maindoor`, sent by triggers on wall
 buttons elsewhere.
+
+### Route start behind a wall (2026-12-03)
+
+bb_bridge's long stall (the poster panel paragraph above) was not a collision
+mismatch but a route starting at a node behind the panel. Routes now start at the
+closest node a body sweep reaches (bot contract, B2 Route start). The `crossing`
+diagnostic (`network_server_bot_tests crossing <data> <world> x y z x y z`) prints
+the nodes and route near a segment and a body sweep along it in the graph's
+obstacle scene; `bot_static_scene()` exposes that scene.
+
+All-maps soak: passed, frags 2,254, pickup goals 2,718, stalls 4 (bb_bridge 3, the
+longest 13.7 s instead of 84 to 200 s; bb_brownstar 1). bb_deathcanyon's off-graph
+ledge stall no longer appears. bb_bridge scored 78 frags in two runs on the same
+graph (25 to 64 before).

@@ -117,6 +117,10 @@ namespace OpenBlood2
         // The closest node to a body center within one cell and one body height,
         // UINT32_MAX when none.
         std::uint32_t nearest(DVector position) const;
+        // Every node nearest() could return (two cells around, same height window),
+        // closest first (ties by index). Callers that must reach the node pick the
+        // first one their own sweep reaches: the nearest can stand behind a wall.
+        void near(DVector position, std::vector<std::uint32_t>& out) const;
         // A* over edge costs; `path` receives node indices from `from` to `to`
         // inclusive. False when unreachable or invalid.
         // Edges listed in `blocked` (indices into edges()) are skipped.
