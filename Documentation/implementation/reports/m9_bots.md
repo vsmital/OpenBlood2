@@ -699,3 +699,37 @@ across a walk edge: obstacles are recorded as they stand at generation, the door
 stood open then, and bots never press use. Without floors the same stall appeared
 (125 s), so it predates generator 2; whether a run meets it decides most of the
 map's score (25 to 64 frags across runs). It belongs to the lift and door step.
+
+### Lifts (2026-12-03)
+
+Runtime `Lift` links join the node beside a lift's bottom stop to the node beside
+its top (bot contract, B2 Lifts); bots ride them by inputs only. Static `Door`s
+(move distance 0) became floors in the same change, which gave bb_area15 its upper
+level.
+
+Three mistakes found on the way, each by a trace:
+
+- World-model shells are stored in their authored frame (`position - origin`
+  offsets them, as in `sweep_shape`); the first lift table, and the survey's mover
+  boxes, read them unshifted, so every stop height was wrong.
+- bb_area15's lifts rest at the bottom and are triggered by a box spanning the whole
+  shaft: a bot waiting beside it starts the lift at once. Boarding now needs the
+  lift top within half a step above the bottom stop, so a bot steps on as it
+  begins to rise.
+- Walking into a lift that rests low while it is away (another rider) dropped bots
+  into the open shaft under the returning lift: bb_bloodarena had nine stalls and
+  72 frags. Such a lift is now waited for beside the shaft.
+
+| | Before lifts | With lifts |
+| --- | ---: | ---: |
+| Missed pickups (survey, 18 maps) | 64 | 47 |
+| `bb_area15` missed pickups | 18 | 0 |
+| Lift links | | 18 on 6 maps |
+
+`bb_bodies`' lift is not linked: its top has no way back down (a 380-unit drop).
+`bb_midgard`'s `powerlift` and `maindoor` are use-triggered and not handled.
+
+All-maps soak: passed, frags 2,212, pickup goals 2,677, stalls 8; 32 rides (area15
+5, bloodarena 10, cabana 9, midgard 8), one given up (bb_brownstar's 640-unit lift,
+whose top was already reachable on foot). `network.bot_lift` checks a single ride on
+bb_area15 (about two seconds from boarding to the top node).

@@ -139,6 +139,32 @@ namespace
         CHECK(!again.build(world, invalid, error) && again.empty());
         CHECK(!again.build(CollisionWorld{}, agent, error));
 
+        // Runtime links: a lift from the floor to the tower top makes it routable;
+        // invalid links (wrong kind, too cheap, out of range) change nothing.
+        {
+            NavigationGraph lifted = graph;
+            const auto bottom = node_near(lifted, {-250, 41, 0}), top = node_near(lifted, {-350, 341, 0});
+            CHECK(!lifted.route(bottom, top, path));
+            const float span =
+                std::hypot(lifted.nodes()[top].position.x - lifted.nodes()[bottom].position.x,
+                           lifted.nodes()[top].position.z - lifted.nodes()[bottom].position.z);
+            const auto edges_before = lifted.edges().size();
+            const std::array<NavigationLinkSpec, 1> walk{{{bottom, top, NavigationLink::Walk, span + 500}}};
+            const std::array<NavigationLinkSpec, 1> cheap{{{bottom, top, NavigationLink::Lift, span * .5f}}};
+            const std::array<NavigationLinkSpec, 1> outside{
+                {{bottom, std::uint32_t(lifted.nodes().size()), NavigationLink::Lift, 1000}}};
+            CHECK(!lifted.add_links(walk, error) && !lifted.add_links(cheap, error) &&
+                  !lifted.add_links(outside, error) && lifted.edges().size() == edges_before);
+            const std::array<NavigationLinkSpec, 1> lift{{{bottom, top, NavigationLink::Lift, span + 500}}};
+            CHECK(lifted.add_links(lift, error) && lifted.edges().size() == edges_before + 1);
+            CHECK(lifted.route(bottom, top, path) && path.size() == 2 && lifted.edge(bottom, top) &&
+                  lifted.edge(bottom, top)->kind == NavigationLink::Lift);
+            // Every generated edge survives the regrouping.
+            for (std::uint32_t i = 0; i < graph.nodes().size(); ++i)
+                for (auto e = graph.nodes()[i].first; e < graph.nodes()[i].first + graph.nodes()[i].count; ++e)
+                    CHECK(lifted.edge(i, graph.edges()[e].to));
+        }
+
         // Fixed floors (generator 2): a 30-unit platform the sweep collides with gets
         // nodes on its top only when its triangles are given as floors, and it is
         // joined to the floor (jump up, drop down) like primary geometry.

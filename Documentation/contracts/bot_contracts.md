@@ -115,10 +115,11 @@ file is read; generated graphs are cached in the user directory (below).
     a grid one body wide (at least 32 units).
   - Since generator 2 (2026-12-03) they also sample the walkable triangles of the
     fixed world models the sweep collides with (catwalks, grates, crates,
-    pillars), offset into world space as `sweep_shape` does. `Door`s (they move),
-    sky objects (cloud layers) and models narrower than a body in x or z (fence
-    and sign edges, where a box body could balance but no route belongs) are left
-    out. Before that, no world model was a floor for planning.
+    pillars), offset into world space as `sweep_shape` does. `Door`s that move
+    (move distance above zero), sky objects (cloud layers) and models narrower
+    than a body in x or z (fence and sign edges, where a box body could balance
+    but no route belongs) are left out; a static `Door` is a floor (bb_area15's
+    upper level). Before that, no world model was a floor for planning.
   - Each node is a standing body dropped from one step above the sample, so a
     stair tread narrower than the body keeps the node it rests on.
   - The original CMoveMgr "steep" ground (`normal.x + normal.z > normal.y`, a
@@ -144,6 +145,41 @@ file is read; generated graphs are cached in the user directory (below).
   and a `NetworkMovement` fed the bot's own setup at the start node. A failed edge
   is blocked for the rest of that graph and the route is replanned. Results are
   cached per edge. Walk edges are trusted: the generator replicates the stair rule.
+- **Lifts (2026-12-03).** When a graph arrives, `add_bot_lifts` adds one runtime
+  `NavigationLink::Lift` edge per rideable lift (`NavigationGraph::add_links`:
+  edges regrouped by node, weak components recomputed, never cached), before the
+  strongly connected regions are computed.
+  - A lift is a vertical, self-triggered, touch-activated, unlocked `Door` with
+    its spawned trigger (map knowledge, like item spots). Its stops are the door's
+    closed and open positions; its footprint and walkable top come from the shell
+    offset into world space (`position - origin`).
+  - Its trigger box (the Trigger's position plus or minus its dimensions, where the
+    door was authored) must touch a body standing on the lowered lift. A lift
+    resting at the top must also be callable: its trigger must reach the bottom
+    stop's height beside the footprint.
+  - The edge joins the node beside the footprint at the bottom stop's height to
+    the node beside it at the top (within three cells: nodes stop about a body
+    short of a ledge). It is added only when the top can route back to the
+    bottom, so no bot is stranded. Its cost is the call, wait and ride time at
+    running speed (at least the horizontal distance).
+  - Riding (`steer_bot_lift`) uses inputs and the lift's replicated pose: board
+    it while its top is within half a step above the bottom stop, stand while it
+    rises, walk to the top node once it stands at the top stop. A trigger spanning
+    the shaft (bb_area15) starts the lift 0.01 s after a body comes near, so a bot
+    steps onto it as it begins to rise, as a walking player does. Riding means
+    being over the footprint at the lift's top height: a body carried by a moving
+    lift is not reported standing. A lift resting at the top is called by walking into
+    its side; one resting at the bottom that is away has another rider, so the bot
+    waits at the bottom node (walking in would drop it into the open shaft, under
+    the returning lift: bb_bloodarena's first run had nine stalls that way). The edge is skipped by the
+    flight proofs and by the 1.5 s progress rule; after twice the lift's cycle plus
+    six seconds it is blocked and the route replanned.
+  - Counters: `bot_lift_links`, `bot_lift_rides` (reached the top),
+    `bot_lift_failures`; `bot_lifts()` lists the lifts. `network.bot_lift`
+    (private data) sends one bot beside a bb_area15 lift and then to its top,
+    which only the lift reaches, and requires one ride and no give-up;
+    `network.bot_navigation` checks `add_links`. Not handled: use-triggered lifts (bb_midgard's
+    `powerlift`, `maindoor`), riding down, doors on routes.
 - **Generation thread.** The graph is generated on a worker thread over copies of
   the primary geometry and the obstacle scene, so a map start never stalls the
   60 Hz tick. Bots stand until the graph arrives. A result for a replaced world is

@@ -68,7 +68,8 @@ rules, rejoin after rotation, humans replacing bots when the server is full,
 isolated bot failures and no bots outside network games. Lot B2's `NavigationGraph`
 (engine) is generated per world on a worker thread over copies of the primary
 geometry plus the static solid world models, whose walkable tops are floors too
-(generator 2; never doors or sky objects); bots roam it by inputs only. Preserve
+(generator 2; never moving doors or sky objects) and rideable self-triggered lifts
+add runtime `Lift` links (only when the top routes back down); bots roam it by inputs only. Preserve
 the original steep rule (`n.x + n.z > n.y`, no nodes), the stair-rule step,
 deterministic bounded generation, real-movement proofs of jump/drop edges before
 use, blocked failed edges and per-bot draws kept off game RNG sequences. Graphs are

@@ -685,6 +685,70 @@ namespace OpenBlood2
         return true;
     }
 
+    bool NavigationGraph::add_links(std::span<const NavigationLinkSpec> links, std::string& error)
+    {
+        if (links.empty())
+            return true;
+        if (nodes_.empty() || links.size() > 1024)
+        {
+            error = "Navigation links need a graph and at most 1024 links";
+            return false;
+        }
+        for (const auto& link : links)
+            if (link.from >= nodes_.size() || link.to >= nodes_.size() || link.from == link.to ||
+                link.kind != NavigationLink::Lift || !std::isfinite(link.cost) ||
+                link.cost < horizontal(nodes_[link.from].position, nodes_[link.to].position) || link.cost > 1e9f)
+            {
+                error = "Navigation link is invalid";
+                return false;
+            }
+        // Regroup: each node's generated edges, then its added links in input order.
+        std::vector<std::vector<NavigationEdge>> extra(nodes_.size());
+        for (const auto& link : links)
+            extra[link.from].push_back({link.to, link.kind, link.cost});
+        auto nodes = nodes_;
+        std::vector<NavigationEdge> edges;
+        edges.reserve(edges_.size() + links.size());
+        for (std::uint32_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto& old = nodes_[i];
+            nodes[i].first = std::uint32_t(edges.size());
+            edges.insert(edges.end(), edges_.begin() + old.first, edges_.begin() + old.first + old.count);
+            edges.insert(edges.end(), extra[i].begin(), extra[i].end());
+            nodes[i].count = std::uint32_t(edges.size()) - nodes[i].first;
+        }
+        // Weak components again, numbered by first node as build numbers them.
+        std::vector<std::uint32_t> parent(nodes.size());
+        std::iota(parent.begin(), parent.end(), 0u);
+        auto find = [&](std::uint32_t v)
+        {
+            while (parent[v] != v)
+                v = parent[v] = parent[parent[v]];
+            return v;
+        };
+        for (std::uint32_t i = 0; i < nodes.size(); ++i)
+            for (std::uint32_t e = nodes[i].first; e < nodes[i].first + nodes[i].count; ++e)
+            {
+                const auto x = find(i), y = find(edges[e].to);
+                if (x != y)
+                    parent[std::max(x, y)] = std::min(x, y);
+            }
+        std::unordered_map<std::uint32_t, std::uint32_t> component_index, sizes;
+        std::uint64_t largest = 0;
+        for (std::uint32_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto [it, inserted] = component_index.emplace(find(i), std::uint32_t(component_index.size()));
+            nodes[i].component = it->second;
+            largest = std::max<std::uint64_t>(largest, ++sizes[it->second]);
+        }
+        nodes_ = std::move(nodes);
+        edges_ = std::move(edges);
+        report_.components = component_index.size();
+        report_.largest_component = largest;
+        error.clear();
+        return true;
+    }
+
     std::uint32_t NavigationGraph::nearest(DVector position) const
     {
         if (nodes_.empty() || !physics_vector(position))

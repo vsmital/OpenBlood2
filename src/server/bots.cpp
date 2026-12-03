@@ -291,6 +291,110 @@ namespace OpenBlood2
             return job;
         }
     } // namespace
+    void ServerSession::add_bot_lifts()
+    {
+        bot_lifts_.clear();
+        bot_lift_edges_.clear();
+        auto& graph = bot_navigation_;
+        if (graph.empty())
+            return;
+        const auto& agent = graph.agent();
+        const float spacing = graph.spacing();
+        // The node beside a footprint whose body stands at `top` (a lift stop's
+        // walkable height): outside the footprint, within three cells of it (nodes
+        // stop about a body short of a ledge edge, so a shaft rim can be bare).
+        const auto beside = [&](const BotLift& lift, float top)
+        {
+            std::uint32_t best = UINT32_MAX;
+            float best_distance = std::numeric_limits<float>::max();
+            for (std::uint32_t i = 0; i < graph.nodes().size(); ++i)
+            {
+                const auto& p = graph.nodes()[i].position;
+                if (std::abs(p.y - (top + agent.half.y)) > agent.step + 2)
+                    continue;
+                const float dx = std::max({lift.min.x - p.x, 0.f, p.x - lift.max.x});
+                const float dz = std::max({lift.min.z - p.z, 0.f, p.z - lift.max.z});
+                const float d = std::hypot(dx, dz);
+                if (d > 0 && d <= spacing * 3 && d < best_distance)
+                {
+                    best_distance = d;
+                    best = i;
+                }
+            }
+            return best;
+        };
+        std::vector<BotLift> lifts;
+        std::vector<NavigationLinkSpec> links;
+        std::vector<std::uint32_t> path;
+        for (const auto id : game_.objects.snapshot())
+        {
+            const auto* record = game_.objects.get(id);
+            const auto* door = record ? dynamic_cast<const Door*>(record->game.get()) : nullptr;
+            // Self-triggered by touch, unlocked, vertical, with its spawned trigger.
+            const auto* trigger = door && door->trigger ? game_.objects.get(door->trigger) : nullptr;
+            if (!door || !trigger || !record->world_model || !door->self_trigger || !door->touch_activate ||
+                door->locked || std::abs(door->move_dir.y) < .9f || door->move_dist <= 0 || door->speed <= 0)
+                continue;
+            BotLift lift;
+            lift.door = id;
+            const bool rests_low = lift.rests_low = door->closed_pos.y < door->open_pos.y;
+            lift.low = rests_low ? door->closed_pos : door->open_pos;
+            lift.high = rests_low ? door->open_pos : door->closed_pos;
+            // Shell points are in its authored frame: world = point + (position -
+            // origin), as sweep_shape does. A vertical lift keeps its x/z offset.
+            const auto& shape = *record->world_model;
+            const auto offset = vector_subtract(record->state.m_Pos, shape.origin);
+            lift.min = vector_add(shape.min, offset);
+            lift.max = vector_add(shape.max, offset);
+            lift.top_offset = shape.max.y - shape.origin.y;
+            // The trigger box (Trigger: position +- dimensions) stays where the door
+            // was authored. A rider standing on the lowered lift must touch it to be
+            // carried up; a lift resting at the top must also come down for a body
+            // touching its side at the bottom (a trigger reaching that height).
+            const auto t_min = vector_subtract(trigger->state.m_Pos, trigger->dimensions);
+            const auto t_max = vector_add(trigger->state.m_Pos, trigger->dimensions);
+            const float low_top = lift.low.y + lift.top_offset;
+            const DVector rider{(lift.min.x + lift.max.x) * .5f, low_top + agent.half.y, (lift.min.z + lift.max.z) * .5f};
+            const auto touches = [&](DVector c)
+            {
+                return c.x + agent.half.x >= t_min.x && c.x - agent.half.x <= t_max.x && c.y + agent.half.y >= t_min.y &&
+                       c.y - agent.half.y <= t_max.y && c.z + agent.half.z >= t_min.z && c.z - agent.half.z <= t_max.z;
+            };
+            const bool side = t_min.y <= low_top + 2 * agent.half.y && t_max.y >= low_top &&
+                              (t_min.x < lift.min.x || t_max.x > lift.max.x || t_min.z < lift.min.z ||
+                               t_max.z > lift.max.z);
+            if (!touches(rider) || (!rests_low && !side))
+                continue;
+            // Opening uses speed, closing closing_speed (zero: speed). The ride up
+            // opens a lift that rests low; calling one that rests high opens it down.
+            const float closing = door->closing_speed > 0 ? door->closing_speed : door->speed;
+            lift.ride_seconds = door->move_dist / (rests_low ? door->speed : closing);
+            lift.call_seconds = door->move_dist / (rests_low ? closing : door->speed);
+            lift.wait_seconds = door->wait_time;
+            lift.from = beside(lift, low_top);
+            lift.to = beside(lift, lift.high.y + lift.top_offset);
+            // A top with no way back down would strand bots: no link then.
+            if (lift.from == UINT32_MAX || lift.to == UINT32_MAX || !graph.route(lift.to, lift.from, path))
+                continue;
+            const auto& a = graph.nodes()[lift.from].position;
+            const auto& b = graph.nodes()[lift.to].position;
+            const float seconds = lift.call_seconds + lift.wait_seconds + lift.ride_seconds + 1;
+            links.push_back({lift.from, lift.to, NavigationLink::Lift,
+                             std::max(std::hypot(b.x - a.x, b.z - a.z) + 1, seconds * agent.run)});
+            lifts.push_back(lift);
+        }
+        std::string error;
+        if (!graph.add_links(links, error))
+        {
+            warnings_.push_back("Bot lifts unavailable: " + error);
+            return;
+        }
+        for (std::size_t i = 0; i < lifts.size(); ++i)
+            if (const auto* edge = graph.edge(lifts[i].from, lifts[i].to))
+                bot_lift_edges_[std::uint32_t(edge - graph.edges().data())] = i;
+        bot_lifts_ = std::move(lifts);
+        bot_lift_links += bot_lifts_.size();
+    }
     bool ServerSession::refresh_bot_navigation()
     {
         // Generated once per collision revision, from the first ready standing
@@ -326,6 +430,7 @@ namespace OpenBlood2
                 bot_static_scene_ = std::move(job->scene);
                 bot_navigation_obstacles = bot_static_scene_.frame().objects.size();
                 bot_blocked_edges_.clear();
+                add_bot_lifts(); // Before the regions: a lift joins its bottom to its top.
                 // Roam goals come from the bot's own strongly connected region (nodes
                 // it can reach and come back from: drops are one-way); regions under
                 // an eighth of the largest (or 64 nodes) are pits and islands a bot
@@ -387,7 +492,7 @@ namespace OpenBlood2
                 !object.dynamic && (object.flags & FLAG_SOLID))
             {
                 statics.objects.push_back(object);
-                // Floors too (generator 2), except doors (they move) and sky objects
+                // Floors too (generator 2), except doors that move and sky objects
                 // (cloud layers): the shape's triangles offset into world space as
                 // sweep_shape does. The cache key covers their geometry and pose.
                 // A floor must also be at least a body wide both ways: a box body can
@@ -395,7 +500,8 @@ namespace OpenBlood2
                 const auto* record = game_.objects.get(object.id);
                 const auto& sky = game_.server.sky.registered;
                 const float body = 2 * std::max(agent.half.x, agent.half.z);
-                if (!object.shape || !record || dynamic_cast<const Door*>(record->game.get()) ||
+                const auto* door = record ? dynamic_cast<const Door*>(record->game.get()) : nullptr;
+                if (!object.shape || !record || (door && door->move_dist > 0) ||
                     std::find(sky.begin(), sky.end(), object.id) != sky.end() ||
                     object.shape->max.x - object.shape->min.x < body ||
                     object.shape->max.z - object.shape->min.z < body)
@@ -507,7 +613,7 @@ namespace OpenBlood2
             for (std::size_t i = 1; i < path.size() && proven; ++i)
             {
                 const auto* edge = bot_navigation_.edge(path[i - 1], path[i]);
-                if (!edge || edge->kind == NavigationLink::Walk)
+                if (!edge || edge->kind == NavigationLink::Walk || edge->kind == NavigationLink::Lift)
                     continue;
                 const auto index = std::uint32_t(edge - bot_navigation_.edges().data());
                 auto checked = bot_edge_checks_.find(index);
@@ -698,6 +804,12 @@ namespace OpenBlood2
         const float distance = std::hypot(target.x - body.position.x, target.z - body.position.z) +
                                std::abs(target.y - body.position.y);
         const auto* steered = bot.next ? graph.edge(bot.route[bot.next - 1], bot.route[bot.next]) : nullptr;
+        if (steered && steered->kind == NavigationLink::Lift)
+        {
+            steer_bot_lift(bot, std::uint32_t(steered - graph.edges().data()), input);
+            return;
+        }
+        bot.lift_since = 0;
         // Stuck: no 4-unit gain toward the steered node in 1.5 s. The edge that
         // defeated the bot is blocked for every later plan in this world, then
         // the bot replans from where it stands; the third failure drops the goal.
@@ -744,6 +856,109 @@ namespace OpenBlood2
             input.jump = true;
             ++bot_jumps;
         }
+    }
+    void ServerSession::steer_bot_lift(Bot& bot, std::uint32_t edge, MovementInput& input)
+    {
+        // A lift edge, by inputs only, from what a client sees of the lift (its
+        // replicated pose): walk into it at the bottom (touching its trigger calls
+        // it down), board it once it stands at the bottom stop, stand while it rises,
+        // and step off toward the top node once it stands at the top stop. The
+        // generic 1.5 s progress rule cannot apply while waiting; the edge is given
+        // up after the lift's whole cycle plus six seconds instead.
+        const auto& graph = bot_navigation_;
+        const auto& agent = graph.agent();
+        const auto& body = bot.movement.movement().body;
+        const auto found = bot_lift_edges_.find(edge);
+        const auto* object = found == bot_lift_edges_.end() ? nullptr : bot_world_.get(bot_lifts_[found->second].door);
+        if (!bot.lift_since)
+        {
+            bot.lift_since = ticks_;
+            bot.lift_rode = false;
+        }
+        const auto give_up = [&]
+        {
+            ++bot_lift_failures;
+            if (bot_blocked_edges_.insert(edge).second)
+                ++bot_blocked_edges;
+            const auto goal = bot.goal;
+            const auto replans = bot.replans + 1;
+            ++bot_replans;
+            bot.clear_route();
+            if (replans > 3 || !plan_bot_route(bot, goal))
+            {
+                ++bot_route_failures;
+                return;
+            }
+            bot.replans = replans;
+        };
+        if (!object)
+        {
+            give_up();
+            return;
+        }
+        const auto& lift = bot_lifts_[found->second];
+        const float cycle = lift.call_seconds + lift.wait_seconds + lift.ride_seconds;
+        if (ticks_ - bot.lift_since > std::uint64_t((2 * cycle + 6) * 60))
+        {
+            give_up();
+            return;
+        }
+        const auto head = [&](DVector target, bool move)
+        {
+            const float dx = target.x - body.position.x, dz = target.z - body.position.z;
+            const float length = std::hypot(dx, dz);
+            if (bot.mind.aiming || bot.intent.aim)
+            {
+                if (move && length > .001f)
+                    drive_bot(bot, {dx / length, 0, dz / length}, input);
+                return;
+            }
+            if (length > .001f)
+                bot.yaw = std::atan2(dx, dz);
+            bot.pitch = 0;
+            input.forward = input.run = move;
+        };
+        const float y = object->pose.position.y;
+        const bool at_high = std::abs(y - lift.high.y) < 1;
+        const float top = y + lift.top_offset;
+        const DVector center{(lift.min.x + lift.max.x) * .5f, top + agent.half.y, (lift.min.z + lift.max.z) * .5f};
+        const auto& exit = graph.nodes()[lift.to].position;
+        const bool over = body.position.x > lift.min.x + 1 && body.position.x < lift.max.x - 1 &&
+                          body.position.z > lift.min.z + 1 && body.position.z < lift.max.z - 1;
+        // Riding: over the footprint at the lift's top height. A body carried by a
+        // moving lift is not reported standing, so standing is not required.
+        const bool on = over && std::abs(body.position.y - center.y) <= agent.step + 2;
+        if (on)
+        {
+            if (at_high && !bot.lift_rode)
+            {
+                bot.lift_rode = true;
+                ++bot_lift_rides;
+            }
+            // Ride until the top stop, then walk off to the top node.
+            head(at_high ? exit : center, at_high);
+            return;
+        }
+        // Off the lift at the top level already: on to the top node.
+        if (body.position.y > lift.high.y + lift.top_offset + agent.half.y - agent.step - 2)
+        {
+            head(exit, true);
+            return;
+        }
+        // At the bottom: onto the lift once it stands at the bottom stop. A lift
+        // resting at the top is called down by walking into its side (touching its
+        // trigger); one resting at the bottom is away with another rider, so wait
+        // beside it: its shaft is open until it returns.
+        // Boardable while its top is within half a step above the bottom stop: a
+        // trigger spanning the shaft starts the lift the moment a body comes near,
+        // and a walker steps onto it as it begins to rise, as a player does.
+        const bool at_low = y - lift.low.y > -1 && y - lift.low.y < agent.step * .5f;
+        if (at_low || !lift.rests_low)
+            head(center, true);
+        else
+            head(graph.nodes()[lift.from].position,
+                 std::hypot(graph.nodes()[lift.from].position.x - body.position.x,
+                            graph.nodes()[lift.from].position.z - body.position.z) > 8);
     }
     bool ServerSession::join_bot(Bot& bot, std::string& error)
     {

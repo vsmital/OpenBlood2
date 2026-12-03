@@ -674,6 +674,57 @@ namespace
         std::uint64_t route_failures = 0, stuck = 0;
         double longest = 0, wall = 0;
     };
+    // Lifts: one bot, brain and roaming off, is sent beside a bb_area15 lift, then to
+    // its top. The only route up is the lift link, so arriving needs a real ride:
+    // the bot calls nothing (the lift rests at the bottom), boards it, is carried
+    // up by the original Door and steps off at the top node.
+    bool lift(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 1;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_area15", GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1 && session.bot_lifts().size() == 5);
+        const auto bot = session.bot_players().front();
+        CHECK(session.set_bot_roaming(bot, false));
+        const auto& graph = session.bot_navigation();
+        const auto& lift = session.bot_lifts().front();
+        const auto bottom = graph.nodes()[lift.from].position, top = graph.nodes()[lift.to].position;
+        const auto travel = [&](DVector goal, unsigned seconds) -> bool
+        {
+            CHECK(session.set_bot_destination(bot, goal));
+            for (unsigned i = 0; i < seconds * 4 && session.bot_routing(bot); ++i)
+            {
+                for (unsigned t = 0; t < 15; ++t)
+                    CHECK(session.tick(error));
+                if (std::getenv("BLOOD2_BOT_TRACE") && i % 4 == 0)
+                    if (const auto body = session.bot_body(bot))
+                        std::cout << "  t " << i / 4 << " at " << body->position.x << ',' << body->position.y << ','
+                                  << body->position.z << (body->standing ? " standing" : " air") << " rides "
+                                  << session.bot_lift_rides << " given up " << session.bot_lift_failures << '\n';
+            }
+            const auto body = session.bot_body(bot);
+            CHECK(body && std::hypot(body->position.x - goal.x, body->position.z - goal.z) < 48 &&
+                  std::abs(body->position.y - goal.y) < 24);
+            return true;
+        };
+        CHECK(travel(bottom, 60));
+        CHECK(session.set_bot_destination(bot, top) && session.bot_routing(bot));
+        CHECK(travel(top, 40));
+        std::cout << "bb_area15 lift: " << session.bot_lifts().size() << " links, rides " << session.bot_lift_rides
+                  << ", given up " << session.bot_lift_failures << '\n';
+        CHECK(session.bot_lift_rides == 1 && session.bot_lift_failures == 0);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail bb_area15 lift ride: boarded, carried up by the original Door and stepped off passed\n";
+        return true;
+    }
     // Diagnostic: per Bloodbath map, the world models and containers bots may meet,
     // with the walkable (normal.y >= 0.5) top area of each class against the primary
     // world's, which is the only geometry navigation nodes sample.
@@ -756,7 +807,12 @@ namespace
                     row.area += area;
                     if (row.names.size() < 4)
                         row.names.insert(record->state.m_Name);
-                    const auto& box = *record->world_model;
+                    // Shell points are authored-frame: world = point + (position - origin).
+                    const auto shift = vector_subtract(record->state.m_Pos, record->world_model->origin);
+                    struct
+                    {
+                        DVector min, max;
+                    } box{vector_add(record->world_model->min, shift), vector_add(record->world_model->max, shift)};
                     const auto* door = dynamic_cast<const Door*>(record->game.get());
                     // Movers, and solid fixed models with a usable top (not sky layers).
                     if ((door && door->move_dist > 0) ||
@@ -1050,7 +1106,9 @@ namespace
                           << ", control failures " << session.control_failures << ", clean " << clean << '\n';
             ok = ok && passed;
             std::cout << map << ": frags " << row.frags << ", escapes " << session.bot_escapes << ", item approaches "
-                      << session.bot_item_approaches << " (abandoned " << session.bot_items_abandoned << "), stuck "
+                      << session.bot_item_approaches << " (abandoned " << session.bot_items_abandoned << "), lifts "
+                      << session.bot_lift_links << " (rides " << session.bot_lift_rides << ", given up "
+                      << session.bot_lift_failures << "), stuck "
                       << row.stuck << " (longest "
                       << row.longest << " s), " << row.wall << " s wall\n";
             {
@@ -1307,6 +1365,8 @@ int main(int argc, char** argv)
                     argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? argv[6] : nullptr)
                    ? 0
                    : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "lift")
+        return lift(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "survey") // Diagnostic: movers and volumes per map.
         return survey(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "team") // Diagnostic: the Team match alone.

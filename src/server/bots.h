@@ -94,6 +94,8 @@ namespace OpenBlood2
         std::uint64_t escape_since = 0; // Last gain toward it; five seconds without one ends it.
         float escape_progress = 0;
         float progress = 0; // Best horizontal distance to the steered node.
+        std::uint64_t lift_since = 0; // Tick the current lift edge started (0: none).
+        bool lift_rode = false;       // That ride reached the top.
         BotMind mind;
         void clear_route()
         {
@@ -102,6 +104,8 @@ namespace OpenBlood2
             goal = UINT32_MAX;
             replans = progress_ticks = 0;
             progress = 0;
+            lift_since = 0;
+            lift_rode = false;
         }
         // Clears every per-world value; the profile and intent survive rotation.
         void reset()

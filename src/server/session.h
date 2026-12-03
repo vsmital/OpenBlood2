@@ -31,6 +31,20 @@ namespace OpenBlood2
     struct Bot;
     struct BotIntent;
     struct BotNavigationJob;
+    // A lift a bot can ride from its bottom to its top: a self-triggered vertical
+    // Door whose trigger stays at the bottom (map knowledge, like item spots: a
+    // player learns where lifts go). `top_offset` lifts a door position to its
+    // walkable top; the footprint is the posed shell's horizontal extent.
+    struct BotLift
+    {
+        ObjectId door;
+        DVector low{}, high{};          // Door positions at the bottom and top stops.
+        DVector min{}, max{};           // Footprint (x/z) in world space.
+        float top_offset = 0;
+        float call_seconds = 0, ride_seconds = 0, wait_seconds = 0;
+        std::uint32_t from = 0, to = 0; // Graph nodes beside the bottom and the top.
+        bool rests_low = false;         // Waits at the bottom stop (else it is called down).
+    };
     struct BotMind;
     // Dedicated simulation owner. The current shared GameSession storage is
     // transitional until the client replica owns all presentation state.
@@ -159,6 +173,11 @@ namespace OpenBlood2
         {
             return bot_navigation_;
         }
+        // Rideable lifts of the current graph (diagnostics).
+        const std::vector<BotLift>& bot_lifts() const
+        {
+            return bot_lifts_;
+        }
         // Strongly connected regions of the graph (node lists; diagnostics).
         const std::vector<std::vector<std::uint32_t>>& bot_regions() const
         {
@@ -195,6 +214,8 @@ namespace OpenBlood2
         std::uint64_t bot_sounds_heard = 0, bot_hearings = 0;
         std::uint64_t bot_chases_dropped = 0; // Chases whose goal no route reached.
         std::uint64_t bot_friendly_holds = 0; // Ticks a ready shot waited for a teammate in the way.
+        // Lifts: links added to the graph, rides that reached the top, rides given up.
+        std::uint64_t bot_lift_links = 0, bot_lift_rides = 0, bot_lift_failures = 0;
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
         const BotSkillTable& bot_skills() const
         {
@@ -358,6 +379,8 @@ namespace OpenBlood2
         std::vector<std::uint32_t> bot_region_; // Each node's region.
         std::size_t bot_large_component_ = 0; // Components at least this big are roamed, not escaped.
         std::unordered_map<std::uint32_t, bool> bot_edge_checks_; // Real-movement probe results.
+        std::vector<BotLift> bot_lifts_;                          // Rideable lifts of this graph.
+        std::unordered_map<std::uint32_t, std::size_t> bot_lift_edges_; // Lift edge index to bot_lifts_.
         std::vector<std::unique_ptr<Bot>> bots_;
         std::size_t bot_target_ = 0;
         unsigned bot_capacity_ = 16;
@@ -365,9 +388,11 @@ namespace OpenBlood2
         bool spawn_bot(std::string& error, std::uint64_t* player = nullptr);
         void refill_bots();
         bool refresh_bot_navigation();
+        void add_bot_lifts(); // Lift links for a newly arrived graph (before its regions).
         bool plan_bot_route(Bot&, std::uint32_t goal);
         bool probe_bot_edge(const Bot&, std::uint32_t from, const NavigationEdge&);
         void steer_bot(Bot&, MovementInput&);
+        void steer_bot_lift(Bot&, std::uint32_t edge, MovementInput&);
         void think_bot(Bot&, MovementInput&, bool& primary, bool& alternate);
         void sense_bot(Bot&);
         void hear_bot(Bot&, const std::vector<Net::AudioEvent>&);
