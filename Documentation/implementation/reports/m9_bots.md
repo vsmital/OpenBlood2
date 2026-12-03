@@ -782,3 +782,25 @@ All-maps soak: passed, frags 2,254, pickup goals 2,718, stalls 4 (bb_bridge 3, t
 longest 13.7 s instead of 84 to 200 s; bb_brownstar 1). bb_deathcanyon's off-graph
 ledge stall no longer appears. bb_bridge scored 78 frags in two runs on the same
 graph (25 to 64 before).
+
+### Button lifts on bb_midgard (2026-12-03, not merged)
+
+A "remote lift" link was prototyped: a vertical Door resting at its top that a map
+Trigger fired by USE lowers (bb_midgard's `powerlift`, `maindoor`); the link ran
+from the node where the button is used to the node beside the top stop (press,
+walk the route to the bottom side while it descends, board, ride). It built and
+ran, but bb_midgard's layout does not fit it, so it was not merged (the patch was
+kept outside the repository):
+
+- `maindoor` lowers the main floor (top 0) into a basement (-176) for six seconds.
+  Its useful trip is down: press a main-floor button, run to the lowered platform
+  and drop into the basement, where the four missed proximity bombs lie. Both
+  links built ran from a main-floor button to the main floor. The basement button
+  (`switch4`) gave no link because nothing on the graph reaches the basement.
+- `powerlift` carries the mega health and necro ward on its own top (224), next
+  to an upper walkway; moving doors are not floors, so the graph has no node on
+  it. Its button is about 1,300 units away on that walkway.
+
+Covering them would need a press-then-drop link into the lowered platform's shaft
+and nodes on the top of a lift that rests up (falling off it is a drop when it
+lowers). The six pickups stay out of reach.
