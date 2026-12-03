@@ -159,6 +159,11 @@ namespace OpenBlood2
         {
             return bot_navigation_;
         }
+        // Strongly connected regions of the graph (node lists; diagnostics).
+        const std::vector<std::vector<std::uint32_t>>& bot_regions() const
+        {
+            return bot_components_;
+        }
         // Route a bot to the node nearest `goal`; false when it is unreachable or
         // the graph is not ready. Roaming bots pick their own reachable goals.
         bool set_bot_destination(std::uint64_t player, DVector goal);

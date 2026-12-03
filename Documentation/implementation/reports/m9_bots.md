@@ -619,3 +619,53 @@ All-maps soak after both changes (Bloodbath, 6 bots, 300 s per map): passed, fra
   the other team as enemies.
 - The test uses straight-line geometry; a teammate behind a wall next to the line
   can hold a shot that would have hit the wall first.
+
+## Moving floors and ladders survey (2026-12-03)
+
+`network_server_bot_tests survey <data>` lists, per Bloodbath map, the world
+models and volumes bots can meet (movers with direction, distance and trigger
+mode; solid fixed models with a walkable top), then waits for the map's graph and
+searches forward from the node under each spawn point. A pickup counts as missed
+when no reached node lies within 96 units horizontally of it. The session exposes
+`bot_regions()` (strongly connected regions) for such diagnostics.
+
+Navigation nodes sample only the primary world, so no world model is ever a
+floor for planning, fixed or moving. Nodes also cover walkable tops outside the
+play area, which is why reach is measured from the spawns, not by region size.
+
+| Map | Reached | Missed pickups | Lifts | Ladders | Fixed world-model floors |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `bb_area15` | 60 % | 18 / 41 | 5 | | |
+| `bb_bloodarena` | 86 % | 1 / 67 | 5 | 14 | |
+| `bb_bloodkeep` | 98 % | 0 / 38 | | | |
+| `bb_bodies` | 100 % | 1 / 36 (by the lift) | 1 | 1 | |
+| `bb_bridge` | 87 % | 2 / 83 | | 13 | grates, crates (deck at y 184) |
+| `bb_brownstar` | 96 % | 6 / 78 | 1 (640 travel) | | step, crates |
+| `bb_cabana` | 97 % | 1 / 42 | 2 | 2 | |
+| `bb_chosenarena` | 65 % | 7 / 79 | | | four pillars |
+| `bb_condemned` | 61 % | 9 / 97 | | 3 | |
+| `bb_crypt` | 95 % | 5 / 35 | | | |
+| `bb_deathcanyon` | 98 % | 0 / 26 | | | |
+| `bb_drain` | 99 % | 2 / 32 | | | |
+| `bb_dustbowl` | 98 % | 0 / 66 | | 1 | |
+| `bb_fields` | 50 % | 0 / 39 | | | (fences) |
+| `bb_jgrave` | 78 % | 1 / 62 | | | |
+| `bb_midgard` | 89 % | 6 / 42 | 5 (2 use-triggered) | | |
+| `bb_power` | 96 % | 1 / 44 | | | catwalks, floor plates |
+| `bb_rooftop` | 23 % | 6 / 54 | | 4 | grated roof, boxes |
+
+- 66 of 961 pickups (7 %) are out of reach, and about 25 of them are the
+  valuable ones (mega health, invulnerability, anger, stealth, wards), which
+  designers put on lifts, ladders and ledges.
+- Lifts: 19 vertical `Door`s on 6 maps. All but midgard's two are self-, touch- and
+  use-triggered, mostly start open and wait 0.5–3 s. `bb_area15` alone misses 18
+  pickups and has only lifts; `bb_midgard` and `bb_bodies` misses lie by lifts.
+- Ladders: 38 `Ladder` volumes on 7 maps (14 on `bb_bloodarena`, 13 on
+  `bb_bridge`). No missed pickup lies within 64 units of one, so their share of the
+  misses is unproven; they matter more for routes than for items.
+- Fixed world-model floors: real on `bb_power`, `bb_bridge`, `bb_chosenarena`,
+  `bb_brownstar` and `bb_rooftop`; most of their area is also reachable on primary
+  floors around them. `bb_bridge`'s deck is where its remaining stalls happen.
+- Not attributed yet: the misses on `bb_condemned`, `bb_crypt`, `bb_chosenarena`,
+  `bb_drain` and `bb_rooftop` may need ladders, jumps the graph rejects or
+  world-model floors.

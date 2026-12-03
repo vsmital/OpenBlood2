@@ -1,5 +1,8 @@
-﻿#include "game/client_replication.h"
+#include "game/client_replication.h"
 #include "game/game_settings.h"
+#include "game/original/Door.h"
+#include "game/original/GameStartPoint.h"
+#include "game/original/PickupObject.h"
 #include "game/original/PlayerObj.h"
 #include "game/weapon_messages.h"
 #include "game/original/WeaponDefs.h"
@@ -17,6 +20,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <set>
+#include <sstream>
 using namespace OpenBlood2;
 using namespace OpenBlood2::Net;
 #define CHECK(x)                                                                                                       \
@@ -669,6 +674,232 @@ namespace
         std::uint64_t route_failures = 0, stuck = 0;
         double longest = 0, wall = 0;
     };
+    // Diagnostic: per Bloodbath map, the world models and containers bots may meet,
+    // with the walkable (normal.y >= 0.5) top area of each class against the primary
+    // world's, which is the only geometry navigation nodes sample.
+    bool survey(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        std::vector<std::string> maps;
+        {
+            Resources resources;
+            CHECK(resources.mount_game(config, error));
+            for (const auto& [path, entry] : resources.index())
+                if (path.starts_with("worlds/multi/bb_") && path.ends_with(".dat"))
+                    maps.push_back(path.substr(7, path.size() - 11));
+        }
+        std::sort(maps.begin(), maps.end());
+        const auto walkable = [](const std::array<DVector, 3>& t)
+        {
+            const auto a = vector_subtract(t[1], t[0]), b = vector_subtract(t[2], t[0]);
+            const DVector n{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+            const float length = std::sqrt(vector_dot(n, n));
+            return length > 1e-6f && n.y / length >= .5f ? length * .5f : 0.f;
+        };
+        for (const auto& map : maps)
+        {
+            MultiplayerRules rules;
+            rules.end = MatchEnd::Never;
+            rules.bots = 1; // Its body sizes the navigation graph.
+            ServerSession session;
+            CHECK(session.start(config, map, GAMETYPE_BLOODBATH, error, rules));
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
+            while (!session.bot_navigation_builds && !session.bot_navigation_failures &&
+                   std::chrono::steady_clock::now() < deadline)
+                CHECK(session.tick(error));
+            auto& game = session.game();
+            double primary = 0;
+            if (const auto* world = game.server.collision)
+                for (std::size_t i = 0; i < world->triangles(); ++i)
+                    primary += walkable(world->triangle(i).points);
+            struct Row
+            {
+                unsigned count = 0;
+                double area = 0;
+                std::set<std::string> names;
+            };
+            std::map<std::string, Row> models, volumes;
+            std::vector<std::string> details;
+            struct Place
+            {
+                std::string what;
+                DVector min, max;
+            };
+            std::vector<Place> places; // Fixed floors, lifts and ladders, for the pickups below.
+            for (const auto id : game.objects.snapshot())
+            {
+                const auto* record = game.objects.get(id);
+                if (!record || !record->type)
+                    continue;
+                const std::string type = record->type->name;
+                if (record->container())
+                {
+                    auto& row = volumes[type];
+                    ++row.count;
+                    if (row.names.size() < 4)
+                        row.names.insert(record->state.m_Name);
+                    if (type == "Ladder")
+                        places.push_back({"ladder '" + std::string(record->state.m_Name) + "'", record->container()->min,
+                                          record->container()->max});
+                }
+                else if (record->world_model)
+                {
+                    auto key = type + ((record->state.m_Flags & FLAG_SOLID) ? "" : " (nonsolid)") +
+                               (record->world_body ? " (body)" : "");
+                    auto& row = models[key];
+                    ++row.count;
+                    double area = 0;
+                    for (const auto& t : record->world_model->triangles)
+                        area += walkable(t);
+                    row.area += area;
+                    if (row.names.size() < 4)
+                        row.names.insert(record->state.m_Name);
+                    const auto& box = *record->world_model;
+                    const auto* door = dynamic_cast<const Door*>(record->game.get());
+                    // Movers, and solid fixed models with a usable top (not sky layers).
+                    if ((door && door->move_dist > 0) ||
+                        (!door && (record->state.m_Flags & FLAG_SOLID) && area >= 2000 && area < 1000000))
+                    {
+                        std::ostringstream line;
+                        line << "    " << type << " '" << record->state.m_Name << "' walkable " << std::lround(area)
+                             << " box " << std::lround(box.min.x) << ',' << std::lround(box.min.y) << ','
+                             << std::lround(box.min.z) << " .. " << std::lround(box.max.x) << ','
+                             << std::lround(box.max.y) << ',' << std::lround(box.max.z);
+                        if (door)
+                            line << " move " << door->move_dir.x << ',' << door->move_dir.y << ','
+                                 << door->move_dir.z << " x" << door->move_dist << " speed " << door->speed
+                                 << " wait " << door->wait_time << (door->self_trigger ? " self" : "")
+                                 << (door->touch_activate ? " touch" : "")
+                                 << (door->player_activate ? " use" : "") << (door->remains_open ? " stays" : "")
+                                 << (door->start_open ? " startopen" : "");
+                        if (record->world_body)
+                            line << " body";
+                        details.push_back(line.str());
+                        places.push_back({(door ? (std::abs(door->move_dir.y) > .5f ? "lift '" : "door '") : "floor '") +
+                                              std::string(record->state.m_Name) + "'",
+                                          box.min, box.max});
+                    }
+                }
+                else if (type == "KeyFramer")
+                    ++models["KeyFramer (controller)"].count;
+            }
+            std::cout << map << ": primary walkable area " << std::lround(primary) << '\n';
+            for (const auto& [type, row] : models)
+            {
+                std::cout << "  model " << type << " x" << row.count << " walkable " << std::lround(row.area);
+                for (const auto& name : row.names)
+                    std::cout << " [" << name << ']';
+                std::cout << '\n';
+            }
+            for (const auto& line : details)
+                std::cout << line << '\n';
+            for (const auto& [type, row] : volumes)
+            {
+                std::cout << "  volume " << type << " x" << row.count;
+                for (const auto& name : row.names)
+                    std::cout << " [" << name << ']';
+                std::cout << '\n';
+            }
+            // Reach: graph nodes a forward search from the spawn points finds, and
+            // pickups with no reached node nearby (what bots cannot collect).
+            const auto& graph = session.bot_navigation();
+            const auto& regions = session.bot_regions();
+            if (graph.empty() || regions.empty())
+            {
+                std::cout << "  no navigation graph\n";
+                continue;
+            }
+            // Nodes also cover walkable tops outside the play area, so reach is what a
+            // forward search finds from the node nearest each spawn point.
+            // Spawn markers can float above the floor (the player drops onto it):
+            // take the highest node within 96 units horizontally and at most 112 above.
+            const auto nearest = [&](DVector at)
+            {
+                std::uint32_t best = UINT32_MAX;
+                float best_height = -1e30f;
+                for (std::uint32_t n = 0; n < graph.nodes().size(); ++n)
+                {
+                    const auto& p = graph.nodes()[n].position;
+                    if (std::hypot(p.x - at.x, p.z - at.z) <= 96 && p.y - at.y <= 112 && p.y > best_height)
+                    {
+                        best_height = p.y;
+                        best = n;
+                    }
+                }
+                return best;
+            };
+            std::vector<char> main(graph.nodes().size());
+            std::vector<std::uint32_t> open;
+            unsigned spawns = 0, spawns_off = 0;
+            for (const auto id : game.objects.snapshot())
+                if (const auto* record = game.objects.get(id);
+                    record && dynamic_cast<const GameStartPoint*>(record->game.get()))
+                {
+                    ++spawns;
+                    const auto node = nearest(record->state.m_Pos);
+                    if (node == UINT32_MAX)
+                        ++spawns_off;
+                    else if (!main[node])
+                    {
+                        main[node] = 1;
+                        open.push_back(node);
+                    }
+                }
+            std::size_t reached = 0;
+            while (!open.empty())
+            {
+                const auto node = open.back();
+                open.pop_back();
+                ++reached;
+                const auto& n = graph.nodes()[node];
+                for (auto e = n.first; e < n.first + n.count; ++e)
+                    if (const auto to = graph.edges()[e].to; !main[to])
+                    {
+                        main[to] = 1;
+                        open.push_back(to);
+                    }
+            }
+            std::cout << "  graph " << graph.nodes().size() << " nodes, " << regions.size() << " regions, "
+                      << spawns << " spawns (" << spawns_off << " off-graph), reached from spawns " << reached
+                      << " (" << std::lround(100.0 * reached / graph.nodes().size()) << " %)\n";
+            unsigned pickups = 0, missed = 0;
+            for (const auto id : game.objects.snapshot())
+            {
+                const auto* record = game.objects.get(id);
+                if (!record || !dynamic_cast<const PickupObject*>(record->game.get()))
+                    continue;
+                ++pickups;
+                const auto at = record->state.m_Pos;
+                // Nodes are body centres about 40 above the floor; pickups sit near it.
+                int found = 0; // 0 no node, 1 nodes not reached from a spawn, 2 reached.
+                for (std::size_t n = 0; n < graph.nodes().size() && found < 2; ++n)
+                {
+                    const auto& p = graph.nodes()[n].position;
+                    if (std::hypot(p.x - at.x, p.z - at.z) <= 96 && p.y - at.y >= -32 && p.y - at.y <= 112)
+                        found = std::max(found, main[n] ? 2 : 1);
+                }
+                if (found == 2)
+                    continue;
+                ++missed;
+                std::cout << "    pickup " << record->type->name << " at " << std::lround(at.x) << ','
+                          << std::lround(at.y) << ',' << std::lround(at.z)
+                          << (found ? ": not reached from any spawn" : ": no node nearby");
+                for (const auto& place : places)
+                {
+                    const float dx = std::max({place.min.x - at.x, 0.f, at.x - place.max.x});
+                    const float dz = std::max({place.min.z - at.z, 0.f, at.z - place.max.z});
+                    const float dy = std::max({place.min.y - at.y, 0.f, at.y - place.max.y});
+                    if (std::hypot(dx, dz) <= 64 && dy <= 96)
+                        std::cout << "; near " << place.what;
+                }
+                std::cout << '\n';
+            }
+            std::cout << "  pickups " << pickups << ", missed " << missed << '\n';
+        }
+        return true;
+    }
     bool soak(const char* data, unsigned seconds, unsigned bots, unsigned stuck_limit, const char* filter)
     {
         std::string error;
@@ -1076,6 +1307,8 @@ int main(int argc, char** argv)
                     argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? argv[6] : nullptr)
                    ? 0
                    : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "survey") // Diagnostic: movers and volumes per map.
+        return survey(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "team") // Diagnostic: the Team match alone.
         return team(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "match") // Diagnostic: the B3 match alone.
