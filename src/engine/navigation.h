@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/collision.h"
 #include "engine/sha256.h"
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -57,8 +58,8 @@ namespace OpenBlood2
         std::uint64_t walks = 0, drops = 0, jumps = 0, components = 0, largest_component = 0;
         double seconds = 0;
     };
-    // A waypoint graph generated from the primary collision world alone (no world
-    // models, containers or objects). Nodes sample walkable triangles on a grid;
+    // A waypoint graph generated from the primary collision world and optional fixed
+    // floor triangles (no moving models, containers or objects). Nodes sample walkable triangles on a grid;
     // every edge is a box sweep of the agent's body with the player's stair rule.
     // Generation is deterministic for the same geometry and agent and bounded by
     // NavigationLimits (exceeding one fails; no partial graph is kept).
@@ -66,10 +67,13 @@ namespace OpenBlood2
     {
       public:
         // `sweep` replaces the primary-world body sweep (StartOverlap::Leave, .01 allowed)
-        // when given, e.g. to add static world-model obstacles; nodes still sample
-        // only the primary world's walkable triangles.
+        // when given, e.g. to add static world-model obstacles. `floors` adds world-space
+        // triangles sampled like the primary world's walkable ones (generator 2: fixed
+        // world models the sweep also collides with); every node still stands where the
+        // sweep puts a body.
         bool build(const CollisionWorld&, const NavigationAgent&, std::string& error,
-                   const NavigationLimits& limits = {}, const NavigationSweep& sweep = {});
+                   const NavigationLimits& limits = {}, const NavigationSweep& sweep = {},
+                   std::span<const std::array<DVector, 3>> floors = {});
         void clear();
         bool empty() const
         {
@@ -143,10 +147,11 @@ namespace OpenBlood2
     };
     // Generator revision: part of every cache key. Raise it whenever build's output
     // for the same inputs changes, so older cache files are never reused.
-    inline constexpr std::uint32_t navigation_generator_version = 1;
+    // 2 (2026-12-03): nodes also sample fixed world-model floors.
+    inline constexpr std::uint32_t navigation_generator_version = 2;
     // Starts a cache key over everything build reads: the generator version, the
     // agent, the limits and every primary triangle (points, polygon, flags) in
-    // index order. Callers add their sweep's extra inputs (static obstacles) with
+    // index order. Callers add their sweep's and floors' extra inputs (static obstacles) with
     // navigation_hash before finishing it.
     Sha256 navigation_key(const CollisionWorld&, const NavigationAgent&, const NavigationLimits& = {});
     void navigation_hash(Sha256&, std::uint64_t);

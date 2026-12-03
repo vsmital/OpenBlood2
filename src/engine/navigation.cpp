@@ -310,7 +310,8 @@ namespace OpenBlood2
     }
 
     bool NavigationGraph::build(const CollisionWorld& world, const NavigationAgent& agent, std::string& error,
-                                const NavigationLimits& limits, const NavigationSweep& sweep)
+                                const NavigationLimits& limits, const NavigationSweep& sweep,
+                                std::span<const std::array<DVector, 3>> floors)
     {
         clear();
         const auto started = std::chrono::steady_clock::now();
@@ -346,15 +347,15 @@ namespace OpenBlood2
         // 1. Grid samples on upward-facing triangles (the ground test normal.y >= .5).
         std::map<std::pair<std::int32_t, std::int32_t>, std::vector<float>> samples;
         std::uint64_t sample_count = 0;
-        for (std::size_t i = 0; i < world.triangles(); ++i)
+        // Fixed floors (world space) follow the primary triangles; their samples merge
+        // into the same cells and every one is placed by the body probe below.
+        const auto sample = [&](const std::array<DVector, 3>& p) -> bool
         {
-            const auto t = world.triangle(i);
-            const auto& p = t.points;
             const DVector e1 = vector_subtract(p[1], p[0]), e2 = vector_subtract(p[2], p[0]);
             const DVector n{e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x};
             const float length = std::sqrt(vector_dot(n, n));
             if (!(length > 1e-6f) || n.y / length < .5f)
-                continue;
+                return true;
             ++report.walkable_triangles;
             const float minx = std::min({p[0].x, p[1].x, p[2].x}), maxx = std::max({p[0].x, p[1].x, p[2].x});
             const float minz = std::min({p[0].z, p[1].z, p[2].z}), maxz = std::max({p[0].z, p[1].z, p[2].z});
@@ -380,9 +381,20 @@ namespace OpenBlood2
                     if (w0 < -tolerance || w1 < -tolerance || w2 < -tolerance)
                         continue;
                     if (++sample_count > limits.nodes * 16)
-                        return fail("Navigation sample limit exceeded");
+                        return false;
                     samples[{cx, cz}].push_back(p[0].y - (n.x * (x - p[0].x) + n.z * (z - p[0].z)) / n.y);
                 }
+            return true;
+        };
+        for (std::size_t i = 0; i < world.triangles(); ++i)
+            if (!sample(world.triangle(i).points))
+                return fail("Navigation sample limit exceeded");
+        for (const auto& t : floors)
+        {
+            if (!physics_vector(t[0]) || !physics_vector(t[1]) || !physics_vector(t[2]))
+                return fail("Navigation floor triangle is invalid");
+            if (!sample(t))
+                return fail("Navigation sample limit exceeded");
         }
         report.candidates = sample_count;
 

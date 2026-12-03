@@ -4,6 +4,7 @@
 #include "engine/user_directory.h"
 #include "game/client_replication.h"
 #include "game/game_settings.h"
+#include "game/original/Door.h"
 #include "net/transport.h"
 #include "server/session.h"
 #include <algorithm>
@@ -222,9 +223,10 @@ namespace OpenBlood2
                 hit.departed = found.departed;
                 return query;
             };
+            const auto& floors = job->floors;
             if (job->cache.empty())
             {
-                job->built = job->graph.build(*job->primary, job->agent, job->error, {}, sweep);
+                job->built = job->graph.build(*job->primary, job->agent, job->error, {}, sweep, floors);
                 return job;
             }
             // The cache key covers every input the generator reads: the primary
@@ -256,6 +258,11 @@ namespace OpenBlood2
                     for (const auto& p : t)
                         navigation_hash(hash, p);
             }
+            // Which obstacles are floors depends on server facts (doors, sky objects).
+            navigation_hash(hash, std::uint64_t(floors.size()));
+            for (const auto& t : floors)
+                for (const auto& p : t)
+                    navigation_hash(hash, p);
             const auto key = hash.finish();
             const auto path = job->cache / (digest_text(key) + ".b2nav");
             std::error_code ec;
@@ -271,7 +278,7 @@ namespace OpenBlood2
                 }
                 job->cache_error = "refused " + path_text(path) + ": " + error; // Regenerated and replaced.
             }
-            job->built = job->graph.build(*job->primary, job->agent, job->error, {}, sweep);
+            job->built = job->graph.build(*job->primary, job->agent, job->error, {}, sweep, floors);
             if (job->built)
             {
                 std::string error;
@@ -378,7 +385,26 @@ namespace OpenBlood2
         for (const auto& object : shared.frame().objects)
             if (object.world_model && !object.container && !object.volume_brush && !object.attached &&
                 !object.dynamic && (object.flags & FLAG_SOLID))
+            {
                 statics.objects.push_back(object);
+                // Floors too (generator 2), except doors (they move) and sky objects
+                // (cloud layers): the shape's triangles offset into world space as
+                // sweep_shape does. The cache key covers their geometry and pose.
+                // A floor must also be at least a body wide both ways: a box body can
+                // rest on a fence or sign edge, but routes along one are not play.
+                const auto* record = game_.objects.get(object.id);
+                const auto& sky = game_.server.sky.registered;
+                const float body = 2 * std::max(agent.half.x, agent.half.z);
+                if (!object.shape || !record || dynamic_cast<const Door*>(record->game.get()) ||
+                    std::find(sky.begin(), sky.end(), object.id) != sky.end() ||
+                    object.shape->max.x - object.shape->min.x < body ||
+                    object.shape->max.z - object.shape->min.z < body)
+                    continue;
+                const auto offset = vector_subtract(object.position, object.shape->origin);
+                for (const auto& t : object.shape->triangles)
+                    job->floors.push_back(
+                        {vector_add(t[0], offset), vector_add(t[1], offset), vector_add(t[2], offset)});
+            }
         if (bot_navigation_cache_)
         {
             std::filesystem::path user;

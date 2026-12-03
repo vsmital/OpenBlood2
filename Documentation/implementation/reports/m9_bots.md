@@ -669,3 +669,33 @@ play area, which is why reach is measured from the spawns, not by region size.
 - Not attributed yet: the misses on `bb_condemned`, `bb_crypt`, `bb_chosenarena`,
   `bb_drain` and `bb_rooftop` may need ladders, jumps the graph rejects or
   world-model floors.
+
+### Fixed world-model floors (generator 2, 2026-12-03)
+
+Graph nodes now also sample the walkable tops of the fixed world models the
+obstacle sweep collides with (bot contract, B2 Geometry). Doors, sky objects and
+models narrower than a body are left out; a first run without the width rule put
+routes along bb_bridge's 4-unit fences.
+
+| Map | Reached before | Reached after | Missed pickups |
+| --- | ---: | ---: | --- |
+| `bb_bridge` | 87 % | 89 % | 2 → 2 |
+| `bb_condemned` | 61 % | 62 % | 9 → 8 |
+| `bb_rooftop` | 23 % | 23 % | 6 → 5 |
+| `bb_fields` | 50 % | 100 % | 0 → 0 |
+| `bb_power` | 2,288 nodes | 2,345 nodes | 1 → 1 |
+
+Gain is small: most fixed floors also have primary floor around them. On
+bb_fields the fence tops link the arena to the area beyond (a one-way drop, no
+pickups there). bb_power gains about 1,200 nodes on a ceiling grating that no spawn
+reaches.
+
+All-maps soak with the width rule: passed, frags 2,215 (2,242 before), pickup goals
+2,683 (2,587), stalls 4 (bb_bridge 2, bb_deathcanyon 2).
+
+**bb_bridge's door stall.** Its traced stall (one bot pushing for 200 s) is a
+closed `RotatingDoor` (object 69, a 4 × 128 × 128 panel at 3038, -88, -1216)
+across a walk edge: obstacles are recorded as they stand at generation, the door
+stood open then, and bots never press use. Without floors the same stall appeared
+(125 s), so it predates generator 2; whether a run meets it decides most of the
+map's score (25 to 64 frags across runs). It belongs to the lift and door step.

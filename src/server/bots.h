@@ -138,6 +138,9 @@ namespace OpenBlood2
         std::filesystem::path cache;
         bool cache_loaded = false, cache_written = false;
         std::string cache_error; // A refused or unwritable cache file; the graph is still built.
+        // Fixed world-model floors in world space (generator 2): solid, not dynamic,
+        // attached, a container, a sky object or a Door (doors move).
+        std::vector<std::array<DVector, 3>> floors;
     };
 
     // Original Chosen names in character order; the bot suffix keeps roster

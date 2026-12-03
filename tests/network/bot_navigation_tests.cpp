@@ -139,6 +139,32 @@ namespace
         CHECK(!again.build(world, invalid, error) && again.empty());
         CHECK(!again.build(CollisionWorld{}, agent, error));
 
+        // Fixed floors (generator 2): a 30-unit platform the sweep collides with gets
+        // nodes on its top only when its triangles are given as floors, and it is
+        // joined to the floor (jump up, drop down) like primary geometry.
+        {
+            auto scene_model = arena();
+            append(scene_model, test_brush::box("platform", {-250, 0, 150}, {-150, 30, 250}));
+            CollisionWorld scene;
+            CHECK(scene.build(scene_model, error));
+            const NavigationSweep sweep = [&](DVector from, DVector to, DVector half, CollisionHit& hit)
+            { return scene.sweep(from, to, half, hit, .01, StartOverlap::Leave); };
+            const std::array<std::array<DVector, 3>, 2> top{{{DVector{-250, 30, 150}, {-250, 30, 250}, {-150, 30, 250}},
+                                                             {DVector{-250, 30, 150}, {-150, 30, 250}, {-150, 30, 150}}}};
+            const DVector on_top{-200, 71, 200};
+            NavigationGraph bare, floored;
+            CHECK(bare.build(world, agent, error, {}, sweep));
+            CHECK(std::abs(bare.nodes()[node_near(bare, on_top)].position.y - 71) > 1);
+            CHECK(floored.build(world, agent, error, {}, sweep, top));
+            const auto platform = node_near(floored, on_top);
+            CHECK(std::abs(floored.nodes()[platform].position.y - 71) < 1);
+            const auto ground = node_near(floored, {0, 41, 0});
+            CHECK(floored.route(ground, platform, path) && floored.route(platform, ground, path));
+            const std::array<std::array<DVector, 3>, 1> invalid_floor{
+                {{DVector{std::nanf(""), 0, 0}, {0, 0, 1}, {1, 0, 0}}}};
+            CHECK(!floored.build(world, agent, error, {}, sweep, invalid_floor) && floored.empty());
+        }
+
         // Cache images: an exact round trip under the inputs' key, keys that follow
         // every input, and refusal of foreign or damaged images (no partial graph).
         const auto key = navigation_key(world, agent).finish();

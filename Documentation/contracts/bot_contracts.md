@@ -111,8 +111,14 @@ file is read; generated graphs are cached in the user directory (below).
   - flight values: CMoveMgr gravity, jump impulse and running speed
     (`move_speed * 1.5`).
 - **Geometry.**
-  - Nodes sample only the primary world's walkable triangles (`normal.y >= .5`) on
+  - Nodes sample the primary world's walkable triangles (`normal.y >= .5`) on
     a grid one body wide (at least 32 units).
+  - Since generator 2 (2026-12-03) they also sample the walkable triangles of the
+    fixed world models the sweep collides with (catwalks, grates, crates,
+    pillars), offset into world space as `sweep_shape` does. `Door`s (they move),
+    sky objects (cloud layers) and models narrower than a body in x or z (fence
+    and sign edges, where a box body could balance but no route belongs) are left
+    out. Before that, no world model was a floor for planning.
   - Each node is a standing body dropped from one step above the sample, so a
     stair tread narrower than the body keeps the node it rests on.
   - The original CMoveMgr "steep" ground (`normal.x + normal.z > normal.y`, a
@@ -146,8 +152,9 @@ file is read; generated graphs are cached in the user directory (below).
   `cache/navigation/<key>.b2nav` and reused by later sessions on the same inputs:
   - The key is a SHA-256 over everything generation reads: the generator version
     (`navigation_generator_version`), the agent, the limits, every primary
-    triangle (points, polygon, texture flags) in index order, and each static
-    obstacle's pose, dimensions, flags, kind and posed geometry. Object ids are
+    triangle (points, polygon, texture flags) in index order, each static
+    obstacle's pose, dimensions, flags, kind and posed geometry, and the floor
+    triangles (which obstacles are floors depends on server facts). Object ids are
     left out. Any change in geometry, body or obstacle pose (a door left open)
     gives a new key, so a reused graph is the one generation would produce.
   - The image is little-endian, carries its key and format, and is read on the
