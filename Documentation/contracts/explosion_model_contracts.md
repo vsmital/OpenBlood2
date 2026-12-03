@@ -86,6 +86,13 @@ The existing source-alpha shader/pipeline (named SpriteAlpha) draws these textur
 triangles with shared world/model depth, without writing depth. Fullbright/no-light
 flags use the existing unlit policy; global light scale is not implemented.
 
+The original fade formulas leave 0..1 on a final update after the duration (a long
+frame gives ratio > 1) or when a fade outlasts its alpha. Effects keep that raw
+value; the client effect snapshot (`presented_alpha`) clamps every effect model,
+sprite and particle alpha to 0..1 where it is handed to presentation, as the engine's
+object colour does. Before 2026-12-03 ModelView refused it and ended a network match
+(bb_bloodarena, "Explosion model presentation: Invalid model alpha").
+
 FX models sort stably by camera-center depth and draw before the sprite pass and
 close weapons. Cross-type model/sprite ordering, per-triangle sorting, two-sided
 self-overlap and global lighting are **not retail transparency parity**. This is

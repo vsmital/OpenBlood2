@@ -1,6 +1,7 @@
 #include "app/model_scene.h"
 #include "explosion_model_fixture.h"
 #include "game/original/ClientExplosionSFX.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -68,6 +69,13 @@ namespace
                 CHECK(!fx.Update(11) && fx.error.empty());
                 CHECK(near(fx.scale.x, wave >= 3 && wave <= 5 ? 1.f : 5.f));
                 CHECK(near(fx.alpha, fade == 0 || fade == 2 || fade == 3 ? .4f : fade == 4 ? 1.f : 0.f));
+                // A long frame puts the final update past the duration (ratio 1.5): the
+                // original formula leaves 0..1; presentation clamps it (session case).
+                CExplosionModelFX late;
+                CHECK(late.Init(s, error) && late.CreateObject(store, resources, 10, random, error));
+                CHECK(!late.Update(11.5) && late.error.empty());
+                const float overshoot[] = {.4f, -.2f, .1f, .6f, 1.3f, -.4f};
+                CHECK(near(late.alpha, overshoot[fade]));
             }
         ExplosionModelSettings s;
         s.scale1 = s.scale2 = {1, 1, 1};
@@ -205,6 +213,17 @@ namespace
         CHECK(update_explosion_model_scene(g, scene, error) && scene.world_draws.size() == 2);
         for (const auto& e : scene.entries)
             CHECK(e.error.empty() && e.client_effect && e.triangles == 1 && near(e.alpha, .75f * (1 - .11f / .5f)));
+        // bb_bloodarena 2026-12-03: a raw fade past 0..1 (final update after the
+        // duration) is clamped where it is presented, never rejected; the effect keeps it.
+        const float raw[] = {effects.active[0].alpha, effects.active[1].alpha};
+        effects.active[0].alpha = -.2f;
+        effects.active[1].alpha = 1.3f;
+        CHECK(update_explosion_model_scene(g, scene, error) && scene.entries.size() == 2);
+        CHECK(scene.entries[0].alpha + scene.entries[1].alpha == 1 &&
+              std::min(scene.entries[0].alpha, scene.entries[1].alpha) == 0);
+        CHECK(effects.active[0].alpha == -.2f);
+        effects.active[0].alpha = raw[0];
+        effects.active[1].alpha = raw[1];
         auto clock = effects.active[0].animation.time;
         CHECK(update_explosion_model_scene(g, scene, error) && clock == effects.active[0].animation.time);
         CHECK(g.step(.39) && effects.active.empty() && effects.expired == 2 &&

@@ -12,6 +12,7 @@ class CGrenade : public CProjectile
     float pitch = 0, yaw = 0, pitch_velocity = 0, yaw_velocity = 0;
     DVector last_position{};
     std::uint64_t contacts = 0, trail = 0;
+    std::uint64_t held_contacts = 0; // Contacts delivered in place under a standing character.
     unsigned bounce_sounds = 0, explosion_passes = 0, damage_deliveries = 0;
     OpenBlood2::SoundId sound = 0;
     std::string sound_error;

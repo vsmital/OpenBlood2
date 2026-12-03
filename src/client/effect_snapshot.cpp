@@ -10,6 +10,13 @@ namespace OpenBlood2
         // can skip such branches in generic lambdas (see the train-session audit).
         template <class T>
         concept HasModelPath = requires(const T& t) { t.model_path; };
+        // The original fade formulas run past 0..1 on a final update after the duration
+        // (ratio > 1 on a long frame) or with a fade longer than the alpha; the engine's
+        // object colour clamps there. The effects keep their raw values.
+        float presented_alpha(float alpha)
+        {
+            return std::isnan(alpha) ? alpha : std::clamp(alpha, 0.f, 1.f); // NaN is not a fade: leave it.
+        }
     }
     void append_runtime_effects(const OriginalEffects& runtime, const ClientWorld& world, ClientEffectsFrame& frame)
     {
@@ -23,7 +30,7 @@ namespace OpenBlood2
             s.pose = pose;
             s.scale = scale;
             s.flags = flags;
-            s.alpha = alpha;
+            s.alpha = presented_alpha(alpha);
             s.color = color;
             frame.billboards.push_back({{kind, id}, std::move(s)});
             return std::get<EffectSprite>(frame.billboards.back().value);
@@ -34,7 +41,7 @@ namespace OpenBlood2
             EffectParticles p;
             p.texture = std::move(texture);
             p.half_extent = extent;
-            p.alpha = alpha;
+            p.alpha = presented_alpha(alpha);
             frame.billboards.push_back({{kind, id, part}, std::move(p)});
             return std::get<EffectParticles>(frame.billboards.back().value);
         };
@@ -192,7 +199,8 @@ namespace OpenBlood2
                          float alpha, bool require_skin) -> EffectModel&
         {
             frame.models.push_back(
-                {{kind, id}, fx.model, fx.animation, fx.skin_path, {}, pose, scale, alpha, visible, require_skin});
+                {{kind, id}, fx.model, fx.animation, fx.skin_path, {}, pose, scale, presented_alpha(alpha), visible,
+                 require_skin});
             if constexpr (HasModelPath<std::remove_cvref_t<decltype(fx)>>)
                 frame.models.back().label = fx.model_path;
             return frame.models.back();

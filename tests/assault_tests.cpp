@@ -258,6 +258,38 @@ namespace
         CHECK(g.unload_world());
         return true;
     }
+    // bb_cabana 2026-12-03: a bounced grenade lying under a standing player cannot
+    // separate (blocked below). It takes the touch where it lies and stays still;
+    // the simulation never fails for it.
+    bool held_under_character(const std::filesystem::path& root)
+    {
+        GameSession g;
+        CHECK(test_assault::setup(g, root));
+        auto* p = test_assault::grenade(g, {300, 150, 300}, {0, -1, 0}, 20);
+        CHECK(p);
+        DVector grenade_dims, dims;
+        CHECK(g.server.GetObjectDims(p->m_hObject, &grenade_dims) == DE_OK);
+        auto* above = victim(g, {300, 150 + grenade_dims.y + 10 - .75f, 300});
+        auto* below = victim(g, {300, 150 - grenade_dims.y - 10 - .2f, 300});
+        CHECK(above && below && g.server.GetObjectDims(above->m_hObject, &dims) == DE_OK && dims.y == 10);
+        DVector still{};
+        CHECK(g.server.SetVelocity(p->m_hObject, &still) == DE_OK);
+        p->bounces_left = 2;
+        const auto h = p->m_hObject;
+        const auto position = g.objects.get(h)->state.m_Pos;
+        CHECK(p->AdvanceFlight(.01) && !p->failed && !p->m_bExplode);
+        CHECK(p->held_contacts == 2 && p->bounces_left == 0 && above->touches == 2 && below->touches == 0);
+        const auto* r = g.objects.get(h);
+        CHECK(r->state.m_Pos.x == position.x && r->state.m_Pos.y == position.y && r->state.m_Pos.z == position.z);
+        CHECK(vector_dot(r->velocity, r->velocity) == 0);
+        // Still trapped with no bounces left: it keeps touching and never fails.
+        CHECK(p->AdvanceFlight(.01) && !p->failed && p->held_contacts == 4 && r->state.m_Pos.y == position.y);
+        // Once the character leaves, it falls onto the body below as usual.
+        CHECK(g.objects.remove(above->m_hObject) && g.objects.finish_frame());
+        CHECK(p->AdvanceFlight(.05) && !p->failed && p->held_contacts == 4 && r->state.m_Pos.y < position.y);
+        CHECK(g.unload_world());
+        return true;
+    }
     bool rules(const std::filesystem::path& root)
     {
         GameSession g;
@@ -607,6 +639,7 @@ int main(int argc, char** argv)
         {"bounce", bounce},
         {"contacts", contacts},
         {"overlapping_contact", overlapping_contact},
+        {"held_under_character", held_under_character},
         {"rules", rules},
         {"lifetime", lifetime},
         {"failure", failure},

@@ -105,9 +105,12 @@ Controls version 2 migrates old files without stealing a custom C binding; no ca
 
 The [grenade contact correction](Documentation/implementation/reports/downtown_grenade_contact.md)
 allows an unbounced CGrenade's embedded start only against a living character,
-delivering the original contact without moving the grenade. Preserve deferred
+delivering the original contact without moving the grenade; a bounced one that
+cannot separate from a living character (lying under a standing player) also takes
+that contact in place and holds still. Preserve deferred
 double explosion, callback removal, other embedded-start refusals and detailed
-sweep diagnostics. The exact Downtown encounter and VFX stress-pool failure
+sweep diagnostics. Effect alpha outside 0..1 is clamped only at presentation
+(`presented_alpha`); the original fade formulas keep their raw values. The exact Downtown encounter and VFX stress-pool failure
 remain unverified/open respectively.
 
 The [2026-11-05 corrections](Documentation/implementation/reports/tester_feedback_2026_11_05.md)

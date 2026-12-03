@@ -110,8 +110,21 @@ namespace OpenBlood2
             {
                 separated_bounce = leave_box_overlap(h, record->state.m_Pos, record->dimensions, hit, ids);
             }
+            // A bounced grenade resting under a standing character (floor below, body
+            // above) cannot separate. The original engine only touches it: deliver the
+            // contact where it lies, without moving it, and hold it still until the
+            // character leaves or the fuse runs out. Never stop the simulation for it.
+            const bool held_under_character = query == CollisionQuery::Hit && hit.start_solid && m16_grenade &&
+                                              assault->bounces_left < 5 && character &&
+                                              !character->m_damage.IsDead() && !separated_bounce;
+            if (held_under_character)
+            {
+                velocity = {};
+                ++assault->held_contacts;
+            }
             if (query == CollisionQuery::Invalid ||
-                (query == CollisionQuery::Hit && hit.start_solid && !overlapping_impact && !separated_bounce) ||
+                (query == CollisionQuery::Hit && hit.start_solid && !overlapping_impact && !separated_bounce &&
+                 !held_under_character) ||
                 !physics_vector(destination) || !physics_vector(velocity))
             {
                 std::ostringstream reason;
@@ -140,7 +153,7 @@ namespace OpenBlood2
                 // callback on post-projection velocity. No fabricated bounce impulse.
                 if (separated_bounce)
                     record->state.m_Pos = *separated_bounce;
-                else if (!overlapping_impact)
+                else if (!overlapping_impact && !held_under_character)
                     record->state.m_Pos = vector_add(hit.point, vector_scale(hit.normal, .001f));
                 const auto into = vector_dot(velocity, hit.normal);
                 if (into < 0)
