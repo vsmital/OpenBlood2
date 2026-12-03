@@ -804,3 +804,30 @@ kept outside the repository):
 Covering them would need a press-then-drop link into the lowered platform's shaft
 and nodes on the top of a lift that rests up (falling off it is a drop when it
 lowers). The six pickups stay out of reach.
+
+### Solid props (2026-12-03)
+
+The survey's prop line lists solid model objects the graph did not see: 105
+`CDestructableModel` props on 6 maps (bb_jgrave 28, bb_fields 24, bb_condemned 24,
+bb_bridge 17, bb_crypt 10, bb_rooftop 2), all model bodies the replica marks
+dynamic. Non-pushable ones are now generation obstacles, and a box top a body fits
+on is a floor (bot contract, B2 Geometry). The first build failed every map with a
+prop ("Invalid client collider identity or state"): the obstacle scene needs its
+colliders in slot order, so the list is now sorted.
+
+All-maps soak: passed, frags 2,193, stalls 2 (4 before), route failures 6 (9).
+
+| Prop map | Frags before | Frags after | Stalls before | Stalls after |
+| --- | ---: | ---: | ---: | ---: |
+| `bb_bridge` | 78 | 92 | 3 | 0 |
+| `bb_condemned` | 95 | 101 | 0 | 0 |
+| `bb_crypt` | 125 | 134 | 0 | 0 |
+| `bb_rooftop` | 100 | 111 | 0 | 0 |
+| `bb_jgrave` | 138 | 140 | 0 | 1 |
+| `bb_fields` | 126 | 126 | 0 | 0 |
+
+Pickup goals fell overall (2,718 to 2,487), including on maps with no props and an
+unchanged graph (bb_deathcanyon 102 to 75). A run repeats exactly only when bots
+start on the same tick, which depends on how long the cached graph takes to load on
+the worker thread: bb_bloodarena and bb_brownstar repeated exactly, bb_area15,
+bb_bloodkeep and bb_bodies did not. Those differences are run variation, not props.

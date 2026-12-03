@@ -127,6 +127,13 @@ file is read; generated graphs are cached in the user directory (below).
   - Every body sweep also tests the static solid world models: solid, not a
     container, volume, attachment or dynamic body, in their pose at generation.
     Fences and grates block; doors count as they stand then.
+  - Since 2026-12-03 solid, non-pushable `CDestructableModel` props (crates,
+    barrels, gravestones; 105 on 6 Bloodbath maps) are obstacles too, in their
+    settled pose at generation, although the replica marks them dynamic (model
+    bodies): in a network game they only settle or are destroyed, and a destroyed
+    one leaves a needless detour rather than a wall walked into. A prop's box top
+    is a floor when a body fits on it both ways. Obstacles are sorted by slot, as
+    the scene requires.
 - **Edges.** Each edge goes to a neighbouring cell. The second ring of cells is
   used only for jumps and drops, because a ledge face leaves a band about one body
   wide with no node. An edge is accepted by body sweeps:

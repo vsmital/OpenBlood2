@@ -981,6 +981,20 @@ namespace
                 }
                 else if (type == "KeyFramer")
                     ++models["KeyFramer (controller)"].count;
+                // Solid model props (not world models, not players): what the graph
+                // does not see. Dimensions are half extents.
+                else if (record->state.m_ObjectType == OT_MODEL && (record->state.m_Flags & FLAG_SOLID) &&
+                         !dynamic_cast<const CPlayerObj*>(record->game.get()))
+                {
+                    auto& row = models["prop " + type + ((record->state.m_Flags & FLAG_GRAVITY) ? " (gravity)" : "") +
+                                       (record->model_body ? " (body)" : "")];
+                    ++row.count;
+                    if (row.names.size() < 4)
+                        row.names.insert(std::string(record->state.m_Name) + " " +
+                                         std::to_string(std::lround(record->dimensions.x)) + "x" +
+                                         std::to_string(std::lround(record->dimensions.y)) + "x" +
+                                         std::to_string(std::lround(record->dimensions.z)));
+                }
                 // Map triggers (not a door's own): what they send, how they fire.
                 if (const auto* trigger = dynamic_cast<const Trigger*>(record->game.get());
                     trigger && !trigger->owner_door)

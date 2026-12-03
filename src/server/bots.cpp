@@ -4,6 +4,7 @@
 #include "engine/user_directory.h"
 #include "game/client_replication.h"
 #include "game/game_settings.h"
+#include "game/original/DestructableModel.h"
 #include "game/original/Door.h"
 #include "game/original/RotatingDoor.h"
 #include "game/original/Trigger.h"
@@ -563,6 +564,29 @@ namespace OpenBlood2
         statics.sequence = 1;
         statics.primary = job->primary;
         const auto usable = bot_usable_doors();
+        // Solid model props (CDestructableModel crates, barrels, gravestones) are
+        // model bodies, dynamic in the replica: in a network game they only settle
+        // or get destroyed, so non-pushable ones count in their pose at generation
+        // (a destroyed one leaves a needless detour, cheaper than walking into a
+        // live one). Their box top is a floor when a body fits on it.
+        const float body_width = 2 * std::max(agent.half.x, agent.half.z);
+        for (const auto& object : shared.frame().objects)
+            if (object.type == OT_MODEL && !object.world_model && !object.container && !object.attached &&
+                !object.pushable && (object.flags & FLAG_SOLID) && !object.shape)
+                if (const auto* record = game_.objects.get(object.id);
+                    record && dynamic_cast<const CDestructableModel*>(record->game.get()))
+                {
+                    statics.objects.push_back(object);
+                    const auto& c = object.position;
+                    const auto& d = object.dimensions;
+                    if (2 * d.x < body_width || 2 * d.z < body_width)
+                        continue;
+                    const float y = c.y + d.y;
+                    const DVector a{c.x - d.x, y, c.z - d.z}, b{c.x - d.x, y, c.z + d.z}, e{c.x + d.x, y, c.z + d.z},
+                        f{c.x + d.x, y, c.z - d.z};
+                    job->floors.push_back({a, b, e});
+                    job->floors.push_back({a, e, f});
+                }
         for (const auto& object : shared.frame().objects)
             if (object.world_model && !object.container && !object.volume_brush && !object.attached &&
                 !object.dynamic && (object.flags & FLAG_SOLID))
@@ -591,6 +615,9 @@ namespace OpenBlood2
                     job->floors.push_back(
                         {vector_add(t[0], offset), vector_add(t[1], offset), vector_add(t[2], offset)});
             }
+        // The scene takes colliders in slot order (props were gathered first).
+        std::sort(statics.objects.begin(), statics.objects.end(),
+                  [](const ClientCollider& a, const ClientCollider& b) { return a.id.slot < b.id.slot; });
         if (bot_navigation_cache_)
         {
             std::filesystem::path user;
