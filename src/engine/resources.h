@@ -28,6 +28,8 @@ namespace OpenBlood2
         Sha256Digest directory_digest{};
     };
     bool resource_path(std::string_view input, std::string& output);
+    // resource_path's acceptance without building the normalized path.
+    bool valid_resource_path(std::string_view input);
     // REZ v1 index. The input is a whole synthetic archive in tests; production
     // uses bounded directory reads from disk without retaining the archive payload.
     bool read_rez(std::span<const std::uint8_t> bytes, std::vector<Resource>& entries, std::string& error,

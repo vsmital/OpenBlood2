@@ -154,6 +154,28 @@ namespace OpenBlood2
         }
         return true;
     }
+    bool valid_resource_path(std::string_view input)
+    {
+        // Same rules as resource_path: bounded, no control characters, ':' or DEL,
+        // and every '/'- or '\'-separated part non-empty and neither "." nor "..".
+        // Case folding cannot create or remove a separator or a dot.
+        if (input.empty() || input.size() > 1024)
+            return false;
+        std::size_t start = 0;
+        for (std::size_t i = 0; i <= input.size(); ++i)
+        {
+            const unsigned char c = i < input.size() ? static_cast<unsigned char>(input[i]) : '/';
+            if (c < 32 || c == ':' || c == 127)
+                return false;
+            if (c != '/' && c != '\\')
+                continue;
+            const auto part = input.substr(start, i - start);
+            if (part.empty() || part == "." || part == "..")
+                return false;
+            start = i + 1;
+        }
+        return true;
+    }
     bool read_rez(std::span<const std::uint8_t> bytes, std::vector<Resource>& entries, std::string& error,
                   Sha256Digest* directory_digest)
     {

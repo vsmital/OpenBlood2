@@ -3,6 +3,7 @@
 #include "engine/sprite.h"
 #include "engine/world_view.h"
 #include <span>
+#include <unordered_map>
 namespace OpenBlood2
 {
     struct SpriteViewEntry
@@ -70,6 +71,18 @@ namespace OpenBlood2
         bool add_frame(std::string_view, unsigned frame, NodePose, DVector, DDWORD, ObjectId, const Resources&,
                        std::string&, float alpha, DVector color, bool direct_extent);
         std::map<std::string, Material> materials_;
+        // Raw frame path to its normalized key (resource_path is pure, so an entry never
+        // goes stale): skips normalizing every sprite path every frame. Cleared with
+        // materials_ and when it reaches 8192 paths.
+        struct PathHash
+        {
+            using is_transparent = void;
+            std::size_t operator()(std::string_view text) const
+            {
+                return std::hash<std::string_view>{}(text);
+            }
+        };
+        std::unordered_map<std::string, std::string, PathHash, std::equal_to<>> paths_;
         std::vector<std::pair<double, std::uint32_t>> order_; // add_particle_system scratch: depth, index.
         DVector eye_{}, forward_{};
         DRotation camera_;

@@ -14,9 +14,19 @@ namespace OpenBlood2::Net
     {
       public:
         explicit Writer(std::size_t limit) : limit_(limit) {}
+        // Measuring writer: the same checks and limit, but it only counts bytes
+        // (bytes() stays empty). For "would this encode" checks.
+        struct Measure
+        {
+        };
+        Writer(std::size_t limit, Measure) : limit_(limit), measure_(true) {}
         bool good() const
         {
             return good_;
+        }
+        std::size_t size() const
+        {
+            return size_;
         }
         const std::vector<std::uint8_t>& bytes() const
         {
@@ -54,12 +64,14 @@ namespace OpenBlood2::Net
         }
         void raw(std::span<const std::uint8_t> value)
         {
-            if (!good_ || value.size() > limit_ - bytes_.size())
+            if (!good_ || value.size() > limit_ - size_)
             {
                 good_ = false;
                 return;
             }
-            bytes_.insert(bytes_.end(), value.begin(), value.end());
+            size_ += value.size();
+            if (!measure_)
+                bytes_.insert(bytes_.end(), value.begin(), value.end());
         }
         void text(std::string_view value, std::size_t maximum)
         {
@@ -73,13 +85,18 @@ namespace OpenBlood2::Net
         }
 
       private:
-        std::size_t limit_;
-        bool good_ = true;
+        std::size_t limit_, size_ = 0;
+        bool good_ = true, measure_ = false;
         std::vector<std::uint8_t> bytes_;
         void integer(std::uint64_t value, unsigned size)
         {
+            // Little-endian, appended at once. An integer past the limit adds
+            // nothing (byte-at-a-time writes used to add the bytes that fitted
+            // before failing; a failed writer's bytes are never used).
+            std::uint8_t out[8];
             for (unsigned i = 0; i < size; ++i)
-                u8(std::uint8_t(value >> (i * 8)));
+                out[i] = std::uint8_t(value >> (i * 8));
+            raw({out, size});
         }
     };
     class Reader

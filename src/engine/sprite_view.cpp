@@ -12,6 +12,7 @@ namespace OpenBlood2
         mesh.materials.push_back({"", "", {1, 1, 1, 0, 0, {255, 255, 255, 255}, {}}});
         mesh.texture_bytes = 4;
         materials_.clear();
+        paths_.clear();
         draws.clear();
         batched_draws.clear();
         batch_slices.clear();
@@ -89,12 +90,14 @@ namespace OpenBlood2
             return nullptr;
         }
         entry.frame_path = path;
-        std::string key;
-        if (!resource_path(entry.frame_path, key))
+        const auto known = paths_.find(path);
+        std::string fresh;
+        if (known == paths_.end() && !resource_path(entry.frame_path, fresh))
         {
             entry.error = "Invalid sprite frame path";
             return nullptr;
         }
+        const std::string& key = known != paths_.end() ? known->second : fresh;
         auto found = materials_.find(key);
         if (found == materials_.end())
         {
@@ -121,6 +124,12 @@ namespace OpenBlood2
             mesh.materials.push_back(std::move(next));
             found = materials_.emplace(key, material).first;
             ++revision;
+        }
+        if (known == paths_.end())
+        {
+            if (paths_.size() >= 8192)
+                paths_.clear();
+            paths_.emplace(std::string(path), fresh);
         }
         const auto& material = found->second;
         const auto& texture = mesh.materials[material.index];

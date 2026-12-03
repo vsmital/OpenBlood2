@@ -344,6 +344,20 @@ namespace
         CHECK(key == "worlds/one.dat");
         for (auto s : {"../x", "/x", "c:\\x", "a//b", "a/./b", "a/../b", ""})
             CHECK(!resource_path(s, key));
+        // valid_resource_path accepts exactly what resource_path accepts.
+        for (auto s : {"WORLDS\\One.DAT", "a", "a.b", ".a", "a..", "...", "a/b\\c", "../x", "/x", "x/", "x\\",
+                       "c:\\x", "a//b", "a\\\\b", "a/./b", "a\\.\\b", "a/../b", ".", "..", "", "a\tb", "a\x7f"})
+            CHECK(valid_resource_path(s) == resource_path(s, key));
+        CHECK(!valid_resource_path(std::string(1025, 'a')) && valid_resource_path(std::string(1024, 'a')));
+        std::mt19937 random(77);
+        const std::string_view alphabet = "ab./\\:\x01 ";
+        for (unsigned i = 0; i < 20000; ++i)
+        {
+            std::string s(random() % 8, ' ');
+            for (auto& c : s)
+                c = alphabet[random() % alphabet.size()];
+            CHECK(valid_resource_path(s) == resource_path(s, key));
+        }
         return true;
     }
     bool rez_rejection()

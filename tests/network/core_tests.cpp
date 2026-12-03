@@ -45,6 +45,18 @@ namespace
         Net::Writer tiny(1);
         tiny.u16(42);
         CHECK(!tiny.good() && tiny.bytes().size() <= 1);
+        // A measuring writer applies the same checks and limit and stores nothing.
+        for (std::size_t limit : {golden.size(), golden.size() - 1})
+        {
+            Net::Writer measured(limit, Net::Writer::Measure{});
+            measured.u16(0x1234);
+            measured.u32(0x89abcdef);
+            measured.u64(0xfedcba9876543210ULL);
+            measured.f32(1.0f);
+            measured.text("abc", 3);
+            CHECK(measured.good() == (limit == golden.size()) && measured.bytes().empty());
+            CHECK(!measured.good() || measured.size() == golden.size());
+        }
         Net::Writer nan(4);
         nan.f32(std::numeric_limits<float>::quiet_NaN());
         CHECK(!nan.good());

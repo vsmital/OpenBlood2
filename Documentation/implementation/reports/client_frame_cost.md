@@ -69,7 +69,46 @@ after. The full suite passes (1,645 tests; `network.ctf_capture_processes` and
   each frame. Resampling at the network pose rate, or reusing a sample within a
   small movement, would cut it but changes the rendered lighting slightly and
   needs a lighting-contract decision.
-- Reliable world updates (`receive(WorldUpdate)`, about 6 %) still rebuild the
+- Reliable world updates (`receive(WorldUpdate)`, about 6 %, about 2 % since
+  2026-12-03, see below) still rebuild the
   whole world and collision scene per update.
 - The `dev` build does not inline small math helpers; a Release build is faster
   without code changes.
+
+## World updates and sprite paths (2026-12-03)
+
+Same setup (dedicated server, 6 bots, `bb_bloodkeep`, `dev` build), now driven
+by a script that also prints the direct callees of chosen functions.
+
+- **The world-update size check no longer encodes.** Each reliable update checked
+  that the merged world would still fit a snapshot by encoding all of it into a
+  buffer and dropping the bytes. `Net::world_snapshot_fits` runs the same
+  validation and the same writer calls through a measuring `Writer` (same checks
+  and limit, nothing stored). Validation used `resource_path`, which built a
+  normalized copy of every model and skin name; `valid_resource_path` applies the
+  same rules without building it (audio event validation uses it too).
+  `Writer` integers are appended in one step instead of byte by byte, which also
+  speeds every server encoder; output bytes are unchanged (golden test), and a
+  writer that fails no longer keeps the partial bytes of the failing integer,
+  which no caller reads.
+- **Sprite frame paths are normalized once.** `SpriteView::material` normalized
+  each sprite's frame path on every frame. A bounded cache (8,192 paths, cleared
+  with the materials) maps the raw path to its key; the lookup takes a
+  `string_view` and allocates nothing.
+
+| Share of the client main thread | Before | After |
+| --- | ---: | ---: |
+| World updates (`NetworkWorldReceiver::receive`) | 5.9 % | 1.9–2.4 % |
+| Sprite materials (`SpriteView::material`) | 4.6 % | 2.4 % |
+
+What remains in a world update is spread over parts under 1 % each (the size
+check's validation, local asset lookups, the collision rebuild); going further
+means merging updates incrementally. The frame rate stayed about 123–127 fps in
+all three runs of this session (9,000 frames in 71–73 s), so in this setup the
+saved time does not show as frames; earlier single runs spread from 157 to 262.
+
+Tests: `network.codec` checks the measuring writer against the golden bytes at
+and one byte under the limit; `network.wire_collision` checks
+`world_snapshot_fits` against a real encode on valid, malformed and growing
+worlds past the 1 MiB limit; `world.rez_structure` checks `valid_resource_path`
+against `resource_path` on fixed cases and 20,000 random paths.

@@ -172,8 +172,7 @@ namespace OpenBlood2
         }
         // Bound the resulting world too; small deltas cannot grow an unbounded
         // resource graph. Validation precedes asset resolution or replica mutation.
-        std::vector<std::uint8_t> checked;
-        if (!Net::encode_world_snapshot(next, checked))
+        if (!Net::world_snapshot_fits(next))
         {
             error = "World patch result exceeds snapshot bounds";
             return false;

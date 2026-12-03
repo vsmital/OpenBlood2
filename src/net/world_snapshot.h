@@ -50,6 +50,8 @@ namespace OpenBlood2::Net
     ClientWorldFrame snapshot_frame_values(const WorldSnapshot&); // Assets still require local resolution.
     bool valid_snapshot(const WorldSnapshot&);
     bool encode_world_snapshot(const WorldSnapshot&, std::vector<std::uint8_t>&);
+    // encode_world_snapshot would succeed (same checks and limit, nothing stored).
+    bool world_snapshot_fits(const WorldSnapshot&);
     // Both operations are bounded and commit output only on complete success.
     bool decode_world_snapshot(std::span<const std::uint8_t>, WorldSnapshot&);
     struct WorldPatch

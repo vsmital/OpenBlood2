@@ -37,8 +37,7 @@ namespace OpenBlood2::Net
         }
         bool resource(std::string_view value)
         {
-            std::string normalized;
-            return value.empty() || (text(value) && resource_path(value, normalized));
+            return value.empty() || (text(value) && valid_resource_path(value));
         }
         template <class To, class From> void copy_object(To& to, const From& from)
         {
@@ -220,74 +219,89 @@ namespace OpenBlood2::Net
         std::sort(particles.begin(), end);
         return std::adjacent_find(particles.begin(), end) == end;
     }
+    namespace
+    {
+        void write_world_snapshot(Writer& w, const WorldSnapshot& s)
+        {
+            w.u32(magic);
+            w.u16(protocol_version);
+            w.u64(s.world);
+            w.u64(s.sequence);
+            w.f64(s.time);
+            write_vector(w, s.sky.min);
+            write_vector(w, s.sky.max);
+            write_vector(w, s.sky.view_min);
+            write_vector(w, s.sky.view_max);
+            for (auto id : s.sky.objects)
+                write_id(w, id);
+            write_vector(w, s.model_add);
+            write_vector(w, s.model_dir_add);
+            write_id(w, s.player);
+            write_id(w, s.seeing_eye);
+            write_id(w, s.orb);
+            w.u8(s.player_alive);
+            w.u32(std::uint32_t(s.objects.size()));
+            for (const auto& o : s.objects)
+            {
+                write_id(w, o.id);
+                w.u64(o.pose_revision);
+                w.u16(o.type);
+                w.u32(o.flags);
+                w.u32(o.user_flags);
+                write_vector(w, o.pose.position);
+                write_vector(w, o.pose.rotation.m_Vec);
+                w.f32(o.pose.rotation.m_Spin);
+                write_vector(w, o.scale);
+                write_vector(w, o.color);
+                w.f32(o.alpha);
+                w.text(o.filename, 255);
+                w.text(o.skin, 255);
+                w.u8(o.has_model);
+                w.u8(o.has_sprite);
+                w.u32(o.animation.animation);
+                w.f64(o.animation.time);
+                w.u8(o.animation.looping);
+                w.u8(o.animation.done);
+                w.u8(o.animation.first);
+                w.u64(o.animation.revision);
+                w.f64(o.sprite_track.milliseconds);
+                w.u32(o.sprite_track.frame);
+                w.u8(o.sprite_track.has_frame);
+                w.u16(std::uint16_t(o.hidden_nodes.size()));
+                w.raw(o.hidden_nodes);
+                write_id(w, o.parent);
+                w.u8(o.attached);
+                w.u8(o.attachment_resolved);
+                w.u32(o.world_model_index);
+                w.u8(o.world_model_bound);
+                write_collision_values(w, o.collision);
+                w.u8(o.particle_stream.has_value());
+                if (o.particle_stream)
+                    write_particle_stream(w, *o.particle_stream);
+                write_object_particles(w, o.object_particles);
+            }
+            write_effects(w, s.polygrids);
+            write_effects(w, s.particle_streams);
+        }
+    } // namespace
     bool encode_world_snapshot(const WorldSnapshot& s, std::vector<std::uint8_t>& bytes)
     {
         if (!valid_snapshot(s))
             return false;
         Writer w(world_snapshot_limit);
-        w.u32(magic);
-        w.u16(protocol_version);
-        w.u64(s.world);
-        w.u64(s.sequence);
-        w.f64(s.time);
-        write_vector(w, s.sky.min);
-        write_vector(w, s.sky.max);
-        write_vector(w, s.sky.view_min);
-        write_vector(w, s.sky.view_max);
-        for (auto id : s.sky.objects)
-            write_id(w, id);
-        write_vector(w, s.model_add);
-        write_vector(w, s.model_dir_add);
-        write_id(w, s.player);
-        write_id(w, s.seeing_eye);
-        write_id(w, s.orb);
-        w.u8(s.player_alive);
-        w.u32(std::uint32_t(s.objects.size()));
-        for (const auto& o : s.objects)
-        {
-            write_id(w, o.id);
-            w.u64(o.pose_revision);
-            w.u16(o.type);
-            w.u32(o.flags);
-            w.u32(o.user_flags);
-            write_vector(w, o.pose.position);
-            write_vector(w, o.pose.rotation.m_Vec);
-            w.f32(o.pose.rotation.m_Spin);
-            write_vector(w, o.scale);
-            write_vector(w, o.color);
-            w.f32(o.alpha);
-            w.text(o.filename, 255);
-            w.text(o.skin, 255);
-            w.u8(o.has_model);
-            w.u8(o.has_sprite);
-            w.u32(o.animation.animation);
-            w.f64(o.animation.time);
-            w.u8(o.animation.looping);
-            w.u8(o.animation.done);
-            w.u8(o.animation.first);
-            w.u64(o.animation.revision);
-            w.f64(o.sprite_track.milliseconds);
-            w.u32(o.sprite_track.frame);
-            w.u8(o.sprite_track.has_frame);
-            w.u16(std::uint16_t(o.hidden_nodes.size()));
-            w.raw(o.hidden_nodes);
-            write_id(w, o.parent);
-            w.u8(o.attached);
-            w.u8(o.attachment_resolved);
-            w.u32(o.world_model_index);
-            w.u8(o.world_model_bound);
-            write_collision_values(w, o.collision);
-            w.u8(o.particle_stream.has_value());
-            if (o.particle_stream)
-                write_particle_stream(w, *o.particle_stream);
-            write_object_particles(w, o.object_particles);
-        }
-        write_effects(w, s.polygrids);
-        write_effects(w, s.particle_streams);
+        write_world_snapshot(w, s);
         if (!w.good())
             return false;
         bytes = w.bytes();
         return true;
+    }
+    bool world_snapshot_fits(const WorldSnapshot& s)
+    {
+        if (!valid_snapshot(s))
+            return false;
+        Writer w(world_snapshot_limit, Writer::Measure{});
+        write_world_snapshot(w, s);
+        return w.good();
     }
     bool decode_world_snapshot(std::span<const std::uint8_t> bytes, WorldSnapshot& out)
     {

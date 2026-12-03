@@ -23,10 +23,9 @@ namespace OpenBlood2::Net
         if (!v)
             return true;
         const auto& p = v->parameters;
-        std::string path;
         const auto finite = [](float x) { return std::isfinite(x) && std::abs(x) <= 1e6f; };
         return object(v->owner) && object(v->speaker) && finite(v->position.x) && finite(v->position.y) &&
-               finite(v->position.z) && p.resource.size() <= 100 && resource_path(p.resource, path) &&
+               finite(v->position.z) && p.resource.size() <= 100 && valid_resource_path(p.resource) &&
                p.space >= SoundSpace::Local && p.space <= SoundSpace::Spatial &&
                (p.space != SoundSpace::Local || !v->speaker) && finite(p.inner_radius) && p.inner_radius >= 0 &&
                finite(p.outer_radius) && p.outer_radius > 0 && std::isfinite(p.volume) && p.volume >= 0 &&

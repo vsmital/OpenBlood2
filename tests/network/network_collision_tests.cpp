@@ -89,6 +89,25 @@ namespace
         malformed.objects[1].collision.volume_brush = false;
         malformed.objects[1].collision.environment.reset();
         CHECK(!encode_world_snapshot(malformed, untouched));
+        // The measuring check agrees with a real encode, including a world past
+        // the snapshot limit (long names on many objects).
+        CHECK(world_snapshot_fits(initial) && !world_snapshot_fits(malformed));
+        {
+            auto large = initial;
+            for (std::uint32_t slot = 20; slot < 20 + 2000; ++slot)
+            {
+                ObjectState extra;
+                extra.id = {slot, 1};
+                extra.filename = std::string(250, 'x');
+                extra.skin = "skins/" + std::string(240, 'y') + ".dtx";
+                large.objects.push_back(extra);
+                std::vector<std::uint8_t> bytes;
+                if (slot % 100 == 0 || slot + 1 == 20 + 2000)
+                    CHECK(world_snapshot_fits(large) == encode_world_snapshot(large, bytes));
+            }
+            std::vector<std::uint8_t> bytes;
+            CHECK(!encode_world_snapshot(large, bytes) && !world_snapshot_fits(large));
+        }
         WorldSnapshot decoded;
         CHECK(decode_world_snapshot(encoded, decoded));
         for (std::size_t i = 0; i < encoded.size(); ++i)
