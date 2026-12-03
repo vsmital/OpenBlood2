@@ -271,7 +271,7 @@ they are tuning kept in `bot_brain.cpp`.
     from the bot replica; the host's friendly-fire setting is a match rule every
     joining player is shown. Strafing usually clears the line within a moment.
     Over 6-bot bb_crypt Team matches (90 s, skill 4) teammate damage fell from 819
-    in 5 runs (10 team kills) to 111 in 6 runs (2), with similar enemy damage.
+    in 5 runs (10 team kills) to 251 in 7 runs (3), with similar enemy damage per run.
 - **Weapons.**
   - Every quarter second the best slot by preference and distance band is
     selected with `CommandKind::WeaponSlot` (at most one switch per 1.5 s,
