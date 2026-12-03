@@ -256,10 +256,14 @@ namespace OpenBlood2
             // The solo LocalMovement submission: an integrated destination and
             // pre-collision velocity; only the swept solver and contacts run here,
             // so stairs, impacts and falling damage follow the solo rules.
+            const auto failures = game_.objects.failure_count();
             if (game_.server_shell.OnMessage(p.client, PlayerMove{value.move.move_code, destination, step.velocity,
                                                                   step.acceleration, step.on_ground, step.surface}))
                 return true;
             error = "Remote player position collision failed";
+            // The engine's own reason (for example the contact a start overlap names).
+            if (game_.objects.failure_count() > failures && !game_.objects.diagnostics().empty())
+                error += ": " + game_.objects.diagnostics().back();
             return false;
         };
         MovementState state;

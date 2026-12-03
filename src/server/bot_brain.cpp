@@ -1,5 +1,6 @@
 #include "server/bot_brain.h"
 #include "game/original/WeaponDefs.h"
+#include "engine/collision.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -167,6 +168,7 @@ namespace OpenBlood2
                     if (data->m_szProjectileClass && *data->m_szProjectileClass)
                         weapon.speed = data->m_fProjVelocity;
                     weapon.splash = data->m_nDamageRadius > 0;
+                    weapon.radius = float(data->m_nDamageRadius);
                     if (data->m_fRange > 0)
                         weapon.far = std::min(weapon.far, data->m_fRange);
                 }
@@ -241,6 +243,25 @@ namespace OpenBlood2
             if (entry.name == base)
                 return {entry.item, entry.weapon};
         return {};
+    }
+
+    bool bot_shot_blocked(DVector eye, DVector point, DVector at, DVector size, float splash)
+    {
+        const auto offset = vector_subtract(at, point);
+        if (splash > 0 && vector_dot(offset, offset) < splash * splash)
+            return true;
+        const auto line = vector_subtract(point, eye);
+        const float length = std::sqrt(vector_dot(line, line));
+        if (length < .001f)
+            return false;
+        const auto along = vector_scale(line, 1 / length);
+        const float t = vector_dot(vector_subtract(at, eye), along);
+        if (t <= 0 || t >= length)
+            return false;
+        const auto closest = vector_add(eye, vector_scale(along, t));
+        const float side = std::hypot(at.x - closest.x, at.z - closest.z) - size.x - 16 - t * .06f;
+        const float up = std::abs(closest.y - at.y) - size.y - 16;
+        return side < 0 && up < 0;
     }
 
     float bot_angle(float a, float b)

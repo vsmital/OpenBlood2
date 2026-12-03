@@ -73,6 +73,21 @@ landing, step and resting height; the skin only gives 0.01 at the top. This is
 replacement physics, not a trace of the 1998 executable. See the
 [duct report](../implementation/reports/low_ceiling_steps.md#03_museum-air-duct).
 
+### Stacked bodies
+
+Because a body's own sweeps leave its skin out, a body below another can rise
+until its real top is a skin inside the feet of the body standing on it. The
+upper body's next sweep against that full box then started at a depth of
+0.0101357, just past the 0.01 tolerance, and failed. In a network game that
+removed the player (found 2026-12-03 by a 6-bot Team match on bb_crypt, where two
+players stood one on the other's head; it hits humans the same way). Since then a
+tolerant sweep (`allowed_penetration` > 0) against another head-skinned body
+accepts that body's skin on top of its tolerance (0.02 in total), so the upper
+body is lifted out and slides as for any tolerated overlap. Strict queries, world
+geometry and bodies without a skin keep 0.01. A failed remote replay now appends
+the engine's reason (the contact the start overlap names) to "Remote player
+position collision failed".
+
 ## Tests
 
 `services.contact_overlap` checks unchanged default start-solid results, free

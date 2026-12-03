@@ -302,7 +302,8 @@ graphical client does not build with MSVC here).
 - No hearing, no alternate fire, no inventory items, no dodging of projectiles
   and no ledge awareness while strafing (a bot can strafe off a ledge).
 - One skill level per server.
-- No Team or CTF goals; teammates are only excluded as targets.
+- No Team or CTF goals; teammates are excluded as targets and, since
+  2026-12-03, a ready shot waits while a teammate is in the line of fire.
 - About 15 players exceed the 60 Hz server step on this machine; a profile of
   the per-player object update is the follow-up.
 - Bots wait for their navigation graph the first time a map is met (B2 limit;
@@ -562,3 +563,58 @@ Bots now hear enemies through the audio stream a network client plays (contract:
 - Only noises a player makes count: an explosion's emitter is the projectile,
   not its shooter, so distant explosions are not investigated.
 - No memory of several noises: the loudest of each tick wins.
+
+## Teammates in the line of fire (2026-12-03)
+
+Team modes already skipped teammates as targets and noises. Bots still fired
+through teammates standing between them and an enemy, and splash weapons hit
+teammates near the target.
+
+- `bot_shot_blocked` (`bot_brain.cpp`) tests one teammate box against the shot:
+  across the eye-to-aim segment, widened by 16 units plus 0.06 per unit along it
+  for spread, or, for a splash weapon with team damage on, inside the original
+  damage radius (`BotWeapon::radius`, from `m_nDamageRadius`) around the aim point.
+- `bot_teammate_in_fire` (`bot_think.cpp`) applies it to every visible roster
+  teammate when a shot is otherwise ready; a held shot counts in
+  `bot_friendly_holds`.
+- `network.bot_team` (private data): 6 bots, skill 4, Team on bb_crypt for 90 s.
+  Kills and damage are classified from each player's original last-damage record.
+
+  Most runs started from an empty user directory, where the navigation graph is
+  generated first; the match then differs from run to run.
+
+  | Totals | Hold disabled (5 runs) | Hold (6 runs) |
+  | --- | ---: | ---: |
+  | Enemy kills | 144 | 167 |
+  | Team kills | 10 | 2 |
+  | Damage to enemies | 16,155 | 18,990 |
+  | Damage to teammates | 819 | 111 |
+  | Teammate share per run | 1/13 to 1/38 | none to 1/45 |
+
+  The test requires teammate damage at most 1/30 of enemy damage (every run with
+  the hold passed, 4 of 5 without it failed), team kills at most 1/5 of enemy
+  kills and at least one held shot. `network.bot_brain` checks the geometry (in the
+  line, spread room, beside, overhead, behind the shooter, behind the target,
+  inside the splash radius, a degenerate line).
+
+### Stacked players (a server bug)
+
+The first Team runs removed a bot deterministically: "Remote player position
+collision failed". The replay now appends the engine's reason, which named a
+start overlap of 0.0101357 against another player, normal straight up: one
+player stood on another's head. A body's own sweeps leave its top 0.01 out
+(the head skin, contact overlap contract), so the lower player can rise until
+its real head is that skin inside the upper player's feet, and float rounding put
+the upper player just past the 0.01 tolerance. Humans stacked the same way would
+be removed too. Tolerant sweeps now accept another head-skinned body's skin on
+top of their tolerance (contact overlap contract, Stacked bodies).
+
+All-maps soak after both changes (Bloodbath, 6 bots, 300 s per map): passed, frags
+2,242, stalls 2 (both `bb_bridge`, as before), no bot warning.
+
+### Known limits
+
+- No regrouping, covering or flag goals: bots still play Team as Bloodbath with
+  the other team as enemies.
+- The test uses straight-line geometry; a teammate behind a wall next to the line
+  can hold a shot that would have hit the wall first.

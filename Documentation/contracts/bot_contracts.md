@@ -262,6 +262,16 @@ they are tuning kept in `bot_brain.cpp`.
   - Primary fire waits the skill's reaction time after acquisition. It needs the
     target in view, in range, loaded hands (or melee) and an aim error inside the
     target's angular size plus the skill's cone. Alternate fire is unused.
+  - **Teammates in the way (team modes, 2026-12-03).** A ready shot is held
+    (`bot_friendly_holds`, counted per tick) when a visible teammate's box,
+    widened by 16 units plus 0.06 per unit of distance for spread, crosses the
+    segment from the eye to the aim point (`bot_shot_blocked`), or, for a splash
+    weapon while team damage is on, stands within the weapon's original damage
+    radius of the aim point. Teammates come from the roster and their positions
+    from the bot replica; the host's friendly-fire setting is a match rule every
+    joining player is shown. Strafing usually clears the line within a moment.
+    Over 6-bot bb_crypt Team matches (90 s, skill 4) teammate damage fell from 819
+    in 5 runs (10 team kills) to 111 in 6 runs (2), with similar enemy damage.
 - **Weapons.**
   - Every quarter second the best slot by preference and distance band is
     selected with `CommandKind::WeaponSlot` (at most one switch per 1.5 s,
@@ -331,6 +341,7 @@ Preserve:
 - weapon data from the original definitions;
 - one weapon switch per decision window;
 - per-bot draws kept off game RNG sequences;
+- held shots for teammates in the line or splash radius in team modes only;
 - no alternate fire or item use until a later lot;
 - unchanged rules for humans.
 

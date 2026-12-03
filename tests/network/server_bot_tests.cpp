@@ -141,7 +141,21 @@ namespace
         CHECK(std::abs(bot_angle(pi - .1f, -pi + .1f) + .2f) < 1e-4f);
         CHECK(std::abs(bot_turn(0, 1, .25f) - .25f) < 1e-6f && bot_turn(0, .1f, .25f) == .1f);
         CHECK(std::abs(bot_turn(pi - .05f, -pi + .05f, .25f) - (-pi + .05f)) < 1e-4f);
-        std::cout << "Bot brain tables, weapon scores, pickup models and aim angles passed\n";
+        // Teammate fire holds: in the line (with spread room), never behind the
+        // shooter, beside the line or overhead; splash only near the target.
+        {
+            const DVector eye{0, 0, 0}, point{0, 0, 1000}, size{16, 32, 16};
+            CHECK(bot_shot_blocked(eye, point, {0, 0, 500}, size, 0));
+            CHECK(bot_shot_blocked(eye, point, {50, 0, 500}, size, 0));   // 50 < 16 + 16 + 30.
+            CHECK(!bot_shot_blocked(eye, point, {100, 0, 500}, size, 0)); // Beside the line.
+            CHECK(!bot_shot_blocked(eye, point, {0, 200, 500}, size, 0)); // Overhead.
+            CHECK(!bot_shot_blocked(eye, point, {0, 0, -100}, size, 0));  // Behind the shooter.
+            CHECK(!bot_shot_blocked(eye, point, {0, 0, 1200}, size, 0));  // Behind the target.
+            CHECK(bot_shot_blocked(eye, point, {0, 0, 1200}, size, 250)); // Inside the splash.
+            CHECK(!bot_shot_blocked(eye, eye, {0, 0, 0}, size, 0));       // Degenerate line.
+            CHECK(howitzer->radius > 0 && beretta->radius == 0);
+        }
+        std::cout << "Bot brain tables, weapon scores, pickup models, aim angles and teammate holds passed\n";
         return true;
     }
     bool run(const char* data)
@@ -418,6 +432,89 @@ namespace
         CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
         std::cout << "Retail Bloodbath bot match: sight, aim and fire, weapon choice, chases, original frags and "
                      "respawns passed\n";
+        return true;
+    }
+    // A Team match: bots fight only the other team and hold a ready shot while a
+    // teammate stands in the way. Kills are classified from the original death
+    // record (the last attacker of each player as it dies).
+    bool team(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 6;
+        rules.bot_skill = 4;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_TEAMPLAY, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        struct Tracked
+        {
+            ObjectId id;
+            bool dead = false;
+            float points = 0;
+        };
+        std::vector<Tracked> tracked;
+        unsigned enemy_kills = 0, team_kills = 0, suicides = 0;
+        float enemy_damage = 0, team_damage = 0;
+        for (unsigned i = 0; i < 60 * 90; ++i)
+        {
+            CHECK(session.tick(error));
+            for (const auto& warning : session.take_warnings())
+            {
+                error = warning;
+                CHECK(warning.find("Bot") == std::string::npos);
+            }
+            std::vector<const CPlayerObj*> players;
+            std::vector<ObjectId> ids;
+            for (const auto id : session.game().objects.snapshot())
+                if (const auto* record = session.game().objects.get(id);
+                    const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr)
+                {
+                    players.push_back(player);
+                    ids.push_back(id);
+                }
+            for (std::size_t p = 0; p < players.size(); ++p)
+            {
+                const auto& damage = players[p]->m_damage;
+                auto entry = std::find_if(tracked.begin(), tracked.end(),
+                                          [&](const Tracked& t) { return t.id == ids[p]; });
+                if (entry == tracked.end())
+                {
+                    tracked.push_back({ids[p], damage.IsDead(), damage.m_fHitPoints + damage.m_fArmorPoints});
+                    continue;
+                }
+                // Who the original death/damage record names: a teammate, an enemy or neither.
+                const auto attacker = damage.last_damage.attacker;
+                const auto source = std::find_if(players.begin(), players.end(), [&](const CPlayerObj* other)
+                                                 { return other->m_hObject == attacker; });
+                const int side = source == players.end() || *source == players[p]                 ? 0
+                                 : (*source)->GetTeamID() == players[p]->GetTeamID() ? 1
+                                                                                      : 2;
+                const float points = damage.m_fHitPoints + damage.m_fArmorPoints;
+                if (!entry->dead && points < entry->points && side)
+                    (side == 1 ? team_damage : enemy_damage) += entry->points - points;
+                const bool now = damage.IsDead();
+                if (now && !entry->dead)
+                    ++(side == 1 ? team_kills : side == 2 ? enemy_kills : suicides);
+                entry->dead = now;
+                entry->points = points;
+            }
+        }
+        std::cout << "Team bot match 90 s: enemy kills " << enemy_kills << ", team kills " << team_kills
+                  << ", suicides/world " << suicides << ", damage to enemies " << enemy_damage << ", to teammates "
+                  << team_damage << ", shots " << session.bot_shots << ", held for teammates "
+                  << session.bot_friendly_holds << '\n';
+        CHECK(enemy_kills >= 2 && session.bot_shots > 0 && session.bot_friendly_holds > 0);
+        // Measured 2026-12-03 over fresh runs: with the hold 0 to 1/45 of enemy damage
+        // went to teammates (6 runs), with it disabled 1/13 to 1/38 (5 runs).
+        CHECK(team_kills * 5 <= enemy_kills && team_damage * 30 <= enemy_damage);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail Team bot match: enemy-only targets and teammate fire holds passed\n";
         return true;
     }
     // The navigation cache across sessions: run() wrote bb_crypt's graph, a new
@@ -977,6 +1074,8 @@ int main(int argc, char** argv)
                     argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? argv[6] : nullptr)
                    ? 0
                    : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "team") // Diagnostic: the Team match alone.
+        return team(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "match") // Diagnostic: the B3 match alone.
         return match(argv[2]) ? 0 : 1;
     if (argc == 10 && std::string_view(argv[1]) == "probe") // probe <data> <world> x y z hx hy hz

@@ -57,6 +57,35 @@ namespace OpenBlood2
         return false;
     }
 
+    bool ServerSession::bot_teammate_in_fire(const Bot& bot, DVector eye, DVector point,
+                                             const BotWeapon* weapon) const
+    {
+        // Team games only: a teammate's body between the eye and the aim point
+        // (with room for spread) stops the shot, as does one inside a splash
+        // weapon's original damage radius around the target when team damage is on.
+        // Teammates come from the roster; their positions from the bot replica.
+        if (mode_ != GAMETYPE_TEAMPLAY && mode_ != GAMETYPE_CTF)
+            return false;
+        const auto self = bot.movement.setup().owner.object;
+        DBYTE team = 0;
+        for (const auto& player : bot.mind.roster)
+            if (player.object == self)
+                team = player.team;
+        if (!team)
+            return false;
+        const float splash = weapon && weapon->splash && rules_.friendly_fire ? weapon->radius : 0;
+        for (const auto& player : bot.mind.roster)
+        {
+            if (!player.object || player.object == self || player.team != team)
+                continue;
+            const auto* object = bot_world_.get(player.object);
+            if (object && (object->flags & FLAG_VISIBLE) && !object->attached &&
+                bot_shot_blocked(eye, point, object->pose.position, object->collision.motion.dimensions, splash))
+                return true;
+        }
+        return false;
+    }
+
     void ServerSession::sense_bot(Bot& bot)
     {
         auto& mind = bot.mind;
@@ -496,6 +525,11 @@ namespace OpenBlood2
             const bool loaded = weapon && (weapon->melee || bot.loadout->ammunition[0] > 0);
             primary = mind.visible && ready && in_range && loaded && std::abs(bot_angle(bot.yaw, yaw)) < cone &&
                       std::abs(bot.pitch - pitch) < cone * 1.5f;
+            if (primary && bot_teammate_in_fire(bot, eye, point, weapon))
+            {
+                primary = false;
+                ++bot_friendly_holds;
+            }
             if (primary)
                 ++bot_shots;
         }

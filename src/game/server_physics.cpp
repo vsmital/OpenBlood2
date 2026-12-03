@@ -69,7 +69,13 @@ namespace OpenBlood2
                 eye && !eye->dropped && eye->m_hFiredFrom == ignore)
                 continue; // Let the owner move while its freshly thrown eye exits the body.
             CollisionHit hit;
-            auto query = sweep_object(*other, from, to, dims, hit, allowed_penetration, start);
+            // A head-skinned body may rise until its real top is a skin inside a body
+            // standing on it (its own sweeps leave that skin out): tolerant callers
+            // accept that skin on top of their tolerance, so a stacked body is lifted
+            // out instead of failing at a depth just past 0.01.
+            const double allowed =
+                allowed_penetration > 0 ? allowed_penetration + 2 * head_skin(*other, other->dimensions.y) : 0;
+            auto query = sweep_object(*other, from, to, dims, hit, allowed, start);
             if (query == CollisionQuery::Invalid)
                 return query;
             departed += hit.departed;

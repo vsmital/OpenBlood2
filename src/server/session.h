@@ -189,6 +189,7 @@ namespace OpenBlood2
         // Hearing (B5): enemy sounds a bot perceived, and goals it took from them.
         std::uint64_t bot_sounds_heard = 0, bot_hearings = 0;
         std::uint64_t bot_chases_dropped = 0; // Chases whose goal no route reached.
+        std::uint64_t bot_friendly_holds = 0; // Ticks a ready shot waited for a teammate in the way.
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
         const BotSkillTable& bot_skills() const
         {
@@ -367,6 +368,7 @@ namespace OpenBlood2
         void hear_bot(Bot&, const std::vector<Net::AudioEvent>&);
         void choose_bot_weapon(Bot&, float distance);
         bool bot_sees(const Bot&, ObjectId target, DVector& point) const;
+        bool bot_teammate_in_fire(const Bot&, DVector eye, DVector point, const BotWeapon*) const;
         void drive_bot(Bot&, DVector direction, MovementInput&);
         bool join_bot(Bot&, std::string& error);
         bool rejoin_bots();

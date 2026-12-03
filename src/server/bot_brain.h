@@ -47,6 +47,7 @@ namespace OpenBlood2
         float near = 0, far = 0;
         float speed = 0;      // 0: hitscan or melee.
         bool melee = false, splash = false;
+        float radius = 0;     // Original damage radius (splash weapons).
     };
     // Nullptr for a type the brain does not use (bombs, items, NPC weapons).
     const BotWeapon* bot_weapon(DBYTE type);
@@ -71,6 +72,13 @@ namespace OpenBlood2
         DBYTE weapon = 0; // Weapon pickups only.
     };
     BotItemKind bot_item(std::string_view model);
+
+    // Team games: whether a teammate at `at` (half-extents `size`) stops a shot from
+    // `eye` at `point`. Blocking means its box, widened by 16 units plus a spread
+    // allowance of 0.06 per unit along the line, lies across the segment between
+    // the two; with `splash` > 0 (a splash weapon while team damage is on) a
+    // teammate within that radius of `point` also blocks.
+    bool bot_shot_blocked(DVector eye, DVector point, DVector at, DVector size, float splash);
 
     // Shortest signed difference a - b, wrapped to [-pi, pi].
     float bot_angle(float a, float b);
