@@ -180,6 +180,27 @@ file is read; generated graphs are cached in the user directory (below).
     which only the lift reaches, and requires one ride and no give-up;
     `network.bot_navigation` checks `add_links`. Not handled: use-triggered lifts (bb_midgard's
     `powerlift`, `maindoor`), riding down, doors on routes.
+- **Doors (2026-12-03).** `bot_usable_doors` lists the doors a body opens where it
+  stands: unlocked `Door`s that slide sideways or `RotatingDoor`s turning about the
+  vertical axis only (a pitch or roll rotation is a hatch, such as bb_bridge's
+  `lid01`, and stays an obstacle), triggered by use or touch through their own
+  SelfTrigger or through a map `Trigger` sending them `TRIGGER` whose box lies on
+  the door (within 8 units; bb_jgrave, bb_brownstar, bb_chosenarena's arena
+  doors). A sliding door must open at least 32 units (bb_midgard's 4-unit wall
+  buttons are not doors). Usable doors are left out
+  of the generation obstacles, so routes pass their doorways; the graph's cache
+  key follows the changed obstacle set. Movers behind a remote switch (bb_midgard's
+  `powerlift` and `maindoor`, sent by triggers on `switch1..4`) are not handled.
+  - Following a route, a bot whose progress has stalled for a third of a second
+    casts the eye ray toward the next node; meeting a usable door within 80 units
+    (the original USE reach is 82), it sends USE aimed along that ray, which the
+    original branch relays through the door's trigger. At most four uses per
+    route, 0.75 s apart, each restarting the progress clock; a door that stays
+    shut is then blocked like any edge.
+  - Counters: `bot_doors`, `bot_door_uses`. `network.bot_door` (private data)
+    waits for bb_bridge's `door02` to close, then sends one bot through it and
+    requires a use. A body standing in a door's swing keeps it from closing, as
+    a player does.
 - **Generation thread.** The graph is generated on a worker thread over copies of
   the primary geometry and the obstacle scene, so a map start never stalls the
   60 Hz tick. Bots stand until the graph arrives. A result for a replaced world is

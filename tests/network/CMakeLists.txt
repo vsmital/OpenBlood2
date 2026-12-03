@@ -627,6 +627,8 @@ set_tests_properties(network.session_strings PROPERTIES LABELS "headless;network
 if(BLOOD2_TEST_DATA_DIR)
     add_test(NAME network.server_bots COMMAND network_server_bot_tests "${BLOOD2_TEST_DATA_DIR}")
     set_tests_properties(network.server_bots PROPERTIES LABELS "headless;network;bots;combat;private-data" TIMEOUT 1200)
+    add_test(NAME network.bot_door COMMAND network_server_bot_tests door "${BLOOD2_TEST_DATA_DIR}")
+    set_tests_properties(network.bot_door PROPERTIES LABELS "headless;network;bots;private-data" TIMEOUT 600)
     add_test(NAME network.bot_lift COMMAND network_server_bot_tests lift "${BLOOD2_TEST_DATA_DIR}")
     set_tests_properties(network.bot_lift PROPERTIES LABELS "headless;network;bots;private-data" TIMEOUT 600)
     add_test(NAME network.bot_team COMMAND network_server_bot_tests team "${BLOOD2_TEST_DATA_DIR}")

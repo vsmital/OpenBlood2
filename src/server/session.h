@@ -216,6 +216,8 @@ namespace OpenBlood2
         std::uint64_t bot_friendly_holds = 0; // Ticks a ready shot waited for a teammate in the way.
         // Lifts: links added to the graph, rides that reached the top, rides given up.
         std::uint64_t bot_lift_links = 0, bot_lift_rides = 0, bot_lift_failures = 0;
+        // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
+        std::uint64_t bot_doors = 0, bot_door_uses = 0;
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
         const BotSkillTable& bot_skills() const
         {
@@ -381,6 +383,7 @@ namespace OpenBlood2
         std::unordered_map<std::uint32_t, bool> bot_edge_checks_; // Real-movement probe results.
         std::vector<BotLift> bot_lifts_;                          // Rideable lifts of this graph.
         std::unordered_map<std::uint32_t, std::size_t> bot_lift_edges_; // Lift edge index to bot_lifts_.
+        std::vector<ObjectId> bot_doors_; // Doors a body opens by use or touch (not lifts), left out of the graph.
         std::vector<std::unique_ptr<Bot>> bots_;
         std::size_t bot_target_ = 0;
         unsigned bot_capacity_ = 16;
@@ -389,6 +392,7 @@ namespace OpenBlood2
         void refill_bots();
         bool refresh_bot_navigation();
         void add_bot_lifts(); // Lift links for a newly arrived graph (before its regions).
+        std::vector<ObjectId> bot_usable_doors() const; // Doors a body opens where it stands.
         bool plan_bot_route(Bot&, std::uint32_t goal);
         bool probe_bot_edge(const Bot&, std::uint32_t from, const NavigationEdge&);
         void steer_bot(Bot&, MovementInput&);

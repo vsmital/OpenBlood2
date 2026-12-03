@@ -693,12 +693,15 @@ reaches.
 All-maps soak with the width rule: passed, frags 2,215 (2,242 before), pickup goals
 2,683 (2,587), stalls 4 (bb_bridge 2, bb_deathcanyon 2).
 
-**bb_bridge's door stall.** Its traced stall (one bot pushing for 200 s) is a
-closed `RotatingDoor` (object 69, a 4 × 128 × 128 panel at 3038, -88, -1216)
-across a walk edge: obstacles are recorded as they stand at generation, the door
-stood open then, and bots never press use. Without floors the same stall appeared
-(125 s), so it predates generator 2; whether a run meets it decides most of the
-map's score (25 to 64 frags across runs). It belongs to the lift and door step.
+**bb_bridge's panel stall.** Its traced stall (one bot pushing for 200 s) is a
+4 × 128 × 128 panel at 3038, -88, -1216 (object 69) across a walk edge. This
+paragraph first called it a closed `RotatingDoor`; the probe's class column
+(added with the door step) shows it is `pr0n03`, a `CDestructableBrush` poster.
+It is a static obstacle of the graph, yet a walk edge crosses it and the server
+blocks the bot there: the client replica's collision and the server's disagree
+about this panel. Without floors the same stall appeared (125 s), so it predates
+generator 2; whether a run meets it decides much of the map's score (25 to 64
+frags across runs). It is still open (see Doors below).
 
 ### Lifts (2026-12-03)
 
@@ -733,3 +736,31 @@ All-maps soak: passed, frags 2,212, pickup goals 2,677, stalls 8; 32 rides (area
 5, bloodarena 10, cabana 9, midgard 8), one given up (bb_brownstar's 640-unit lift,
 whose top was already reachable on foot). `network.bot_lift` checks a single ride on
 bb_area15 (about two seconds from boarding to the top node).
+
+### Doors (2026-12-03)
+
+The graph recorded doors as they stood at generation, so the doorways of closed
+doors had no edges and bots never planned through them. Usable doors (bot contract,
+B2 Doors) are now left out of the obstacles, and a bot stalled at one sends USE
+along its route, which the original branch relays through the door's trigger.
+
+- Usable doors per map: bb_jgrave 6 (`door12`, `door13`, `Door12`, `Door16`,
+  `rdoor1`, `rdoor2`, through their own or a covering map trigger), bb_bridge 2
+  (`door01`, `door02`), bb_chosenarena 2 (arena doors, a covering touch trigger),
+  bb_brownstar 1 (`secret`), bb_condemned 1. bb_bridge's `lid01` hatches rotate
+  about pitch and stay obstacles: the first version left them out, routes dropped
+  through the closed lids, and a single bot could not leave its spawn.
+- Survey: bb_brownstar's invulnerability behind `secret` comes within reach (46
+  pickups out of reach in all, from 47).
+- All-maps soak: passed, frags 2,231, stalls 10; 100 door uses (bb_jgrave 40,
+  bb_condemned 25, bb_bridge 16, bb_chosenarena 12, bb_brownstar 7). bb_jgrave
+  alone, after the 32-unit sliding rule: 61 uses, frags 141.
+- `network.bot_door` waits for bb_bridge's `door02` to close (a body in its swing
+  keeps it open), then sends a bot through: one use, then passed.
+- Found on the way: bb_bridge's remaining stall is not a door (see the corrected
+  panel paragraph above); a solid model prop (object 21, OT_MODEL, near a spawn)
+  is invisible to the graph, which only knows world models, so a fixed goal there
+  can fail until the bot picks another.
+
+Not handled: bb_midgard's `powerlift` and `maindoor`, sent by triggers on wall
+buttons elsewhere.

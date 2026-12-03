@@ -96,6 +96,8 @@ namespace OpenBlood2
         float progress = 0; // Best horizontal distance to the steered node.
         std::uint64_t lift_since = 0; // Tick the current lift edge started (0: none).
         bool lift_rode = false;       // That ride reached the top.
+        std::uint64_t door_next = 0;  // Earliest tick for the next use at a blocking door.
+        unsigned door_uses = 0;       // Uses sent along the current route.
         BotMind mind;
         void clear_route()
         {
@@ -106,6 +108,8 @@ namespace OpenBlood2
             progress = 0;
             lift_since = 0;
             lift_rode = false;
+            door_next = 0;
+            door_uses = 0;
         }
         // Clears every per-world value; the profile and intent survive rotation.
         void reset()
@@ -143,7 +147,7 @@ namespace OpenBlood2
         bool cache_loaded = false, cache_written = false;
         std::string cache_error; // A refused or unwritable cache file; the graph is still built.
         // Fixed world-model floors in world space (generator 2): solid, not dynamic,
-        // attached, a container, a sky object or a Door (doors move).
+        // attached, a container, a sky object or a moving Door.
         std::vector<std::array<DVector, 3>> floors;
     };
 

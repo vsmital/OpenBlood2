@@ -5,10 +5,13 @@
 #include "game/client_replication.h"
 #include "game/game_settings.h"
 #include "game/original/Door.h"
+#include "game/original/RotatingDoor.h"
+#include "game/original/Trigger.h"
 #include "net/transport.h"
 #include "server/session.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <future>
@@ -129,6 +132,18 @@ namespace OpenBlood2
     }
     namespace
     {
+        // A door a body walks through once open: sliding sideways, or rotating about
+        // the vertical axis only (yaw). Vertical movers are lifts; a pitch or roll
+        // rotation is a hatch (bb_bridge's lid01), a floor a route must not drop through.
+        bool bot_swinging_door(const Door& door)
+        {
+            if (const auto* rotating = dynamic_cast<const RotatingDoor*>(&door))
+                return std::abs(rotating->rotation_angles.x) < 1 && std::abs(rotating->rotation_angles.z) < 1 &&
+                       std::abs(rotating->rotation_angles.y) >= 1;
+            // A sliding door must open at least a body's width (32 units): a wall
+            // button sliding 4 units (bb_midgard's switch1..4) is no doorway.
+            return door.move_dist >= 32 && std::abs(door.move_dir.y) < .9f;
+        }
         // Strongly connected regions of the graph's directed edges (iterative
         // Tarjan): `region[node]` and the node list of each region.
         void strong_bot_regions(const NavigationGraph& graph, std::vector<std::uint32_t>& region,
@@ -291,13 +306,72 @@ namespace OpenBlood2
             return job;
         }
     } // namespace
+    std::vector<ObjectId> ServerSession::bot_usable_doors() const
+    {
+        // Doors a body opens where it stands: unlocked, swinging or sliding, and
+        // triggered by use or touch either through their own SelfTrigger or through
+        // a map Trigger sending them TRIGGER whose box lies on the door (within 8
+        // units). A remote switch (bb_midgard, bb_chosenarena) is not such a door.
+        const auto same = [](std::string_view a, std::string_view b)
+        {
+            return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y)
+                                                      { return std::tolower(static_cast<unsigned char>(x)) ==
+                                                               std::tolower(static_cast<unsigned char>(y)); });
+        };
+        struct Area
+        {
+            DVector min, max;
+            const Trigger* trigger;
+        };
+        std::vector<Area> triggers;
+        const auto ids = game_.objects.snapshot();
+        for (const auto id : ids)
+        {
+            const auto* record = game_.objects.get(id);
+            const auto* trigger = record ? dynamic_cast<const Trigger*>(record->game.get()) : nullptr;
+            if (trigger && !trigger->owner_door && !trigger->locked &&
+                (trigger->player_activate || trigger->touch_activate))
+                triggers.push_back({vector_subtract(record->state.m_Pos, record->dimensions),
+                                    vector_add(record->state.m_Pos, record->dimensions), trigger});
+        }
+        std::vector<ObjectId> doors;
+        for (const auto id : ids)
+        {
+            const auto* record = game_.objects.get(id);
+            const auto* door = record ? dynamic_cast<const Door*>(record->game.get()) : nullptr;
+            if (!door || !record->world_model || door->locked || !bot_swinging_door(*door))
+                continue;
+            bool usable = door->trigger && door->self_trigger && (door->player_activate || door->touch_activate);
+            const auto offset = vector_subtract(record->state.m_Pos, record->world_model->origin);
+            const auto low = vector_add(record->world_model->min, offset);
+            const auto high = vector_add(record->world_model->max, offset);
+            for (const auto& area : triggers)
+            {
+                if (usable)
+                    break;
+                const bool near = area.min.x <= high.x + 8 && area.max.x >= low.x - 8 && area.min.y <= high.y + 8 &&
+                                  area.max.y >= low.y - 8 && area.min.z <= high.z + 8 && area.max.z >= low.z - 8;
+                if (near)
+                    for (const auto& slot : area.trigger->slots)
+                        if (same(slot.target, record->state.m_Name) && same(slot.message, "TRIGGER"))
+                            usable = true;
+            }
+            if (usable)
+                doors.push_back(id);
+        }
+        return doors;
+    }
     void ServerSession::add_bot_lifts()
     {
         bot_lifts_.clear();
         bot_lift_edges_.clear();
+        bot_doors_.clear();
         auto& graph = bot_navigation_;
         if (graph.empty())
             return;
+        // Usable doors were left out of the graph's obstacles: a bot opens them.
+        bot_doors_ = bot_usable_doors();
+        bot_doors += bot_doors_.size();
         const auto& agent = graph.agent();
         const float spacing = graph.spacing();
         // The node beside a footprint whose body stands at `top` (a lift stop's
@@ -480,28 +554,34 @@ namespace OpenBlood2
         agent.jump = gravity > 1 ? setup.jump_speed * setup.jump_speed / (2 * gravity) : 0;
         // Static obstacles: solid world models that are not containers, attached or
         // dynamic (fences, grates, detail brushes), in their pose at generation.
-        // Doors count in their current pose; movers are left to runtime replans.
+        // Usable doors are left out (a bot opens them on its way); other doors and
+        // lifts count in their current pose; movers are left to runtime replans.
         job->primary = std::make_shared<CollisionWorld>(*primary);
         const auto& shared = bot_collision_.world();
         ClientCollisionFrame statics;
         statics.world = shared.frame().world;
         statics.sequence = 1;
         statics.primary = job->primary;
+        const auto usable = bot_usable_doors();
         for (const auto& object : shared.frame().objects)
             if (object.world_model && !object.container && !object.volume_brush && !object.attached &&
                 !object.dynamic && (object.flags & FLAG_SOLID))
             {
+                if (std::find(usable.begin(), usable.end(), object.id) != usable.end())
+                    continue;
+                const auto* record = game_.objects.get(object.id);
+                const auto* door = record ? dynamic_cast<const Door*>(record->game.get()) : nullptr;
                 statics.objects.push_back(object);
                 // Floors too (generator 2), except doors that move and sky objects
                 // (cloud layers): the shape's triangles offset into world space as
                 // sweep_shape does. The cache key covers their geometry and pose.
                 // A floor must also be at least a body wide both ways: a box body can
                 // rest on a fence or sign edge, but routes along one are not play.
-                const auto* record = game_.objects.get(object.id);
                 const auto& sky = game_.server.sky.registered;
                 const float body = 2 * std::max(agent.half.x, agent.half.z);
-                const auto* door = record ? dynamic_cast<const Door*>(record->game.get()) : nullptr;
-                if (!object.shape || !record || (door && door->move_dist > 0) ||
+                const bool moving_door =
+                    door && (door->move_dist > 0 || dynamic_cast<const RotatingDoor*>(door) != nullptr);
+                if (!object.shape || !record || moving_door ||
                     std::find(sky.begin(), sky.end(), object.id) != sky.end() ||
                     object.shape->max.x - object.shape->min.x < body ||
                     object.shape->max.z - object.shape->min.z < body)
@@ -810,6 +890,35 @@ namespace OpenBlood2
             return;
         }
         bot.lift_since = 0;
+        // A usable door across the way (routes pass doorways): after a third of a
+        // second without progress, if the eye ray toward the node meets one within
+        // the original 82-unit USE reach, send USE aimed along it, as a player
+        // would; the original branch relays it through the door's own trigger. At
+        // most four uses per route, three quarters of a second apart, each one
+        // restarting the progress clock; a door that stays shut is then blocked
+        // like any edge.
+        if (!bot_doors_.empty() && bot.progress_ticks >= 20 && body.standing && bot.door_uses < 4 &&
+            ticks_ >= bot.door_next && !bot.changing_level)
+        {
+            const auto& setup = bot.movement.setup();
+            DVector eye = body.position;
+            eye.y += setup.eye_level;
+            const float dx = target.x - body.position.x, dz = target.z - body.position.z;
+            const float length = std::hypot(dx, dz);
+            ClientSegmentHit hit;
+            const ClientObjectId self{setup.owner.world, setup.owner.object};
+            if (length > .001f &&
+                bot_collision_.world().intersect(eye, {eye.x + dx / length * 80, eye.y, eye.z + dz / length * 80},
+                                                 self, hit) == SegmentResult::Hit &&
+                std::find(bot_doors_.begin(), bot_doors_.end(), hit.object) != bot_doors_.end())
+            {
+                bot.commands.push_back({Net::CommandKind::Use, 0, {0, std::atan2(dx, dz)}});
+                ++bot.door_uses;
+                bot.door_next = ticks_ + 45;
+                bot.progress_ticks = 0;
+                ++bot_door_uses;
+            }
+        }
         // Stuck: no 4-unit gain toward the steered node in 1.5 s. The edge that
         // defeated the bot is blocked for every later plan in this world, then
         // the bot replans from where it stands; the third failure drops the goal.

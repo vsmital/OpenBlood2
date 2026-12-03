@@ -69,7 +69,10 @@ isolated bot failures and no bots outside network games. Lot B2's `NavigationGra
 (engine) is generated per world on a worker thread over copies of the primary
 geometry plus the static solid world models, whose walkable tops are floors too
 (generator 2; never moving doors or sky objects) and rideable self-triggered lifts
-add runtime `Lift` links (only when the top routes back down); bots roam it by inputs only. Preserve
+add runtime `Lift` links (only when the top routes back down); usable doors (yaw-only
+rotation or a slide of 32+ units, opened by use or touch through their own or a covering
+trigger) are left out of the obstacles and opened with USE when they block a route; bots
+roam it by inputs only. Preserve
 the original steep rule (`n.x + n.z > n.y`, no nodes), the stair-rule step,
 deterministic bounded generation, real-movement proofs of jump/drop edges before
 use, blocked failed edges and per-bot draws kept off game RNG sequences. Graphs are

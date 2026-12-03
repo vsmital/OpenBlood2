@@ -1,9 +1,11 @@
 #include "game/client_replication.h"
 #include "game/game_settings.h"
 #include "game/original/Door.h"
+#include "game/original/RotatingDoor.h"
 #include "game/original/GameStartPoint.h"
 #include "game/original/PickupObject.h"
 #include "game/original/PlayerObj.h"
+#include "game/original/Trigger.h"
 #include "game/weapon_messages.h"
 #include "game/original/WeaponDefs.h"
 #include "server/bot_brain.h"
@@ -725,6 +727,89 @@ namespace
         std::cout << "Retail bb_area15 lift ride: boarded, carried up by the original Door and stepped off passed\n";
         return true;
     }
+    // Doors: one bot, brain and roaming off, is sent beside bb_bridge's closed
+    // RotatingDoor door02 (across z -888) and then through it. The graph leaves
+    // usable doors out of its obstacles, so the route passes the doorway; the bot
+    // must open the door with USE through its own trigger, as a player does.
+    bool door(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 1;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_bridge", GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1 && session.bot_doors >= 1);
+        const auto bot = session.bot_players().front();
+        CHECK(session.set_bot_roaming(bot, false));
+        // A long first leg can meet solid props the graph does not know (models, not
+        // world models): reissue the destination after a route failure, as the
+        // brain picks its goal again, up to four times.
+        const auto travel = [&](DVector goal, unsigned seconds) -> bool
+        {
+            CHECK(session.set_bot_destination(bot, goal));
+            unsigned reissued = 0;
+            for (unsigned i = 0; i < seconds * 4; ++i)
+            {
+                if (!session.bot_routing(bot))
+                {
+                    const auto here = session.bot_body(bot);
+                    if (here && std::hypot(here->position.x - goal.x, here->position.z - goal.z) < 48)
+                        break;
+                    CHECK(++reissued <= 4 && session.set_bot_destination(bot, goal));
+                }
+                for (unsigned t = 0; t < 15; ++t)
+                    CHECK(session.tick(error));
+                std::vector<std::uint32_t> route;
+                std::size_t next = 0;
+                session.bot_route(bot, route, next);
+                if (std::getenv("BLOOD2_BOT_TRACE") && i % 2 == 0)
+                    if (const auto b = session.bot_body(bot); b && next < route.size())
+                    {
+                        const auto& p = session.bot_navigation().nodes()[route[next]].position;
+                        std::cout << "    t " << i / 4.0 << " at " << b->position.x << ',' << b->position.y << ','
+                                  << b->position.z << (b->standing ? " standing" : " air") << " -> " << p.x << ','
+                                  << p.y << ',' << p.z << " (" << next << '/' << route.size() << ")\n";
+                    }
+            }
+            const auto body = session.bot_body(bot);
+            if (std::getenv("BLOOD2_BOT_TRACE") && body)
+                std::cout << "  at " << body->position.x << ',' << body->position.y << ',' << body->position.z
+                          << " door uses " << session.bot_door_uses << " routes " << session.bot_routes
+                          << " replans " << session.bot_replans << " failures " << session.bot_route_failures
+                          << " arrivals " << session.bot_arrivals << '\n';
+            CHECK(body && std::hypot(body->position.x - goal.x, body->position.z - goal.z) < 48);
+            return true;
+        };
+        CHECK(travel({2784, -110.5f, -1000}, 120)); // Out of the door's swing.
+        // Let the door close again (wait 4 s, then its slow closing swing).
+        const auto door02 = [&]() -> const Door*
+        {
+            for (const auto id : session.game().objects.snapshot())
+                if (const auto* record = session.game().objects.get(id))
+                    if (const auto* d = dynamic_cast<const Door*>(record->game.get());
+                        d && std::string_view(record->state.m_Name) == "door02")
+                        return d;
+            return nullptr;
+        };
+        CHECK(door02());
+        for (unsigned t = 0; t < 60 * 30 && door02()->state != Door::Closed; ++t)
+            CHECK(session.tick(error));
+        CHECK(door02()->state == Door::Closed);
+        const auto uses = session.bot_door_uses;
+        CHECK(travel({2784, -110.5f, -850}, 30));
+        std::cout << "bb_bridge door: " << session.bot_doors << " usable doors, uses " << session.bot_door_uses - uses
+                  << '\n';
+        CHECK(session.bot_door_uses > uses);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail bb_bridge door: opened with USE through its trigger and passed\n";
+        return true;
+    }
     // Diagnostic: per Bloodbath map, the world models and containers bots may meet,
     // with the walkable (normal.y >= 0.5) top area of each class against the primary
     // world's, which is the only geometry navigation nodes sample.
@@ -815,7 +900,7 @@ namespace
                     } box{vector_add(record->world_model->min, shift), vector_add(record->world_model->max, shift)};
                     const auto* door = dynamic_cast<const Door*>(record->game.get());
                     // Movers, and solid fixed models with a usable top (not sky layers).
-                    if ((door && door->move_dist > 0) ||
+                    if ((door && (door->move_dist > 0 || dynamic_cast<const RotatingDoor*>(door))) ||
                         (!door && (record->state.m_Flags & FLAG_SOLID) && area >= 2000 && area < 1000000))
                     {
                         std::ostringstream line;
@@ -832,6 +917,9 @@ namespace
                                  << (door->start_open ? " startopen" : "");
                         if (record->world_body)
                             line << " body";
+                        if (const auto* rotating = dynamic_cast<const RotatingDoor*>(door))
+                            line << " rotates " << rotating->rotation_angles.x << ',' << rotating->rotation_angles.y
+                                 << ',' << rotating->rotation_angles.z;
                         details.push_back(line.str());
                         places.push_back({(door ? (std::abs(door->move_dir.y) > .5f ? "lift '" : "door '") : "floor '") +
                                               std::string(record->state.m_Name) + "'",
@@ -840,6 +928,21 @@ namespace
                 }
                 else if (type == "KeyFramer")
                     ++models["KeyFramer (controller)"].count;
+                // Map triggers (not a door's own): what they send, how they fire.
+                if (const auto* trigger = dynamic_cast<const Trigger*>(record->game.get());
+                    trigger && !trigger->owner_door)
+                {
+                    std::ostringstream line;
+                    line << "    trigger '" << record->state.m_Name << "' at " << std::lround(record->state.m_Pos.x)
+                         << ',' << std::lround(record->state.m_Pos.y) << ',' << std::lround(record->state.m_Pos.z)
+                         << " dims " << std::lround(record->dimensions.x) << ',' << std::lround(record->dimensions.y)
+                         << ',' << std::lround(record->dimensions.z) << (trigger->touch_activate ? " touch" : "")
+                         << (trigger->player_activate ? " use" : "") << (trigger->locked ? " locked" : "") << " ->";
+                    for (const auto& slot : trigger->slots)
+                        if (!slot.target.empty())
+                            line << ' ' << slot.target << ':' << slot.message;
+                    details.push_back(line.str());
+                }
             }
             std::cout << map << ": primary walkable area " << std::lround(primary) << '\n';
             for (const auto& [type, row] : models)
@@ -1108,7 +1211,8 @@ namespace
             std::cout << map << ": frags " << row.frags << ", escapes " << session.bot_escapes << ", item approaches "
                       << session.bot_item_approaches << " (abandoned " << session.bot_items_abandoned << "), lifts "
                       << session.bot_lift_links << " (rides " << session.bot_lift_rides << ", given up "
-                      << session.bot_lift_failures << "), stuck "
+                      << session.bot_lift_failures << "), doors " << session.bot_doors << " (uses "
+                      << session.bot_door_uses << "), stuck "
                       << row.stuck << " (longest "
                       << row.longest << " s), " << row.wall << " s wall\n";
             {
@@ -1173,6 +1277,7 @@ namespace
             std::cout << "object " << object.id.slot << " type " << object.type << " at " << p.x << ',' << p.y << ','
                       << p.z << " dims " << d.x << ',' << d.y << ',' << d.z << " flags " << std::hex << object.flags
                       << std::dec << (object.world_model ? " world_model" : "") << (object.container ? " container" : "")
+                      << " class " << [&] { const auto* r = game.objects.get(object.id); return r && r->type ? std::string(r->type->name) + " " + r->state.m_Name : std::string("?"); }()
                       << '\n';
         }
         const ClientObjectId nobody{scene.frame().world, {}};
@@ -1365,6 +1470,8 @@ int main(int argc, char** argv)
                     argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? argv[6] : nullptr)
                    ? 0
                    : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "door")
+        return door(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "lift")
         return lift(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "survey") // Diagnostic: movers and volumes per map.
