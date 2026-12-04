@@ -87,6 +87,30 @@ git tag v0.3.1
 git push github v0.3.1
 ```
 
+## Upstream watch (forks)
+
+`.github/workflows/upstream-watch.yml` runs once a day (and by hand from the
+Actions tab) in a fork; it skips itself in `demonixis/OpenBlood2`. It compares
+upstream `main` with the fork's default branch, or with the branch named by the
+repository variable `UPSTREAM_COMPARE_BRANCH`.
+
+- **Behind upstream.** One open issue labelled `upstream-sync` lists:
+  - the missing upstream commits, newest first: up to 150, then a link to the
+    full comparison;
+  - upstream tags not merged yet;
+  - the merge commands.
+
+  The issue is created the first time, edited after that, and gets a comment
+  when upstream's head moves. Creating the issue and each comment notify the
+  repository's watchers.
+- **Up to date.** The issue is closed.
+- **Never** pushes, merges or opens pull requests.
+
+The logic lives in `.github/scripts/upstream_watch.sh`. `DRY_RUN=1` prints the
+issue instead of calling `gh`, so it can be tried locally from a full clone with an
+`upstream` remote. Scheduled workflows run only from the default branch, so the
+workflow file must be on that branch.
+
 ## Push and reproduce
 
 A push only to GitLab does not start GitHub Actions. Push the same branch to both
