@@ -1,0 +1,59 @@
+name: Upstream sync
+
+# For a fork: once a day, compare demonixis/OpenBlood2 main with this
+# repository's branch. When upstream has new commits it mirrors them to the
+# branch `upstream-main` and opens (or updates) one pull request from it into
+# the compared branch, so they are reviewed and merged by hand. A trial merge
+# with the fork's own commits is pushed to `upstream-sync-check` and CI is
+# started on it; conflicts are listed in the pull request instead. Nothing is
+# ever merged into the compared branch by this workflow.
+#
+# Scheduled runs use the default branch; the repository variable
+# UPSTREAM_COMPARE_BRANCH selects another branch to compare. The repository must
+# allow GitHub Actions to create pull requests (Settings > Actions > General).
+# See Documentation/ci_builds.md.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write      # the upstream-main and upstream-sync-check branches only
+  pull-requests: write
+  actions: write       # start CI on the trial merge
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Compare with upstream
+    # Upstream itself has nothing to sync.
+    if: github.repository != 'demonixis/OpenBlood2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UPSTREAM: demonixis/OpenBlood2
+      UPSTREAM_BRANCH: main
+      BRANCH: ${{ vars.UPSTREAM_COMPARE_BRANCH || github.event.repository.default_branch }}
+      LABEL: upstream-sync
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          # Kept for pushing the two sync branches.
+          persist-credentials: true
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          git fetch --tags upstream
+
+      - name: Update the sync pull request
+        run: bash .github/scripts/upstream_sync.sh

@@ -87,29 +87,46 @@ git tag v0.3.1
 git push github v0.3.1
 ```
 
-## Upstream watch (forks)
+## Upstream sync (forks)
 
-`.github/workflows/upstream-watch.yml` runs once a day (and by hand from the
+`.github/workflows/upstream-sync.yml` runs once a day (and by hand from the
 Actions tab) in a fork; it skips itself in `demonixis/OpenBlood2`. It compares
 upstream `main` with the fork's default branch, or with the branch named by the
-repository variable `UPSTREAM_COMPARE_BRANCH`.
+repository variable `UPSTREAM_COMPARE_BRANCH`. It never merges anything into that
+branch: a person reviews and merges a pull request.
 
-- **Behind upstream.** One open issue labelled `upstream-sync` lists:
-  - the missing upstream commits, newest first: up to 150, then a link to the
-    full comparison;
-  - upstream tags not merged yet;
-  - the merge commands.
+- **Behind upstream.**
+  - The workflow copies upstream `main` exactly to the branch `upstream-main`,
+    rewritten on every run.
+  - It opens one pull request (label `upstream-sync`) from `upstream-main` into
+    the compared branch, or updates the existing one. The pull request lists:
+    - the missing commits, newest first: up to 150, then a link to the full
+      comparison;
+    - upstream tags not merged yet.
+  - **Trial merge.** It merges upstream into a copy of the compared branch.
+    - Clean: it pushes the result to `upstream-sync-check` and starts CI there.
+      Pull requests opened with the workflow token start no CI of their own, so
+      that run is the check.
+    - Conflicts: it lists the conflicting files with the commands to merge
+      locally.
+  - Opening the pull request notifies the repository's watchers. Later runs edit
+    it and add a comment when upstream's head moves, which notifies them again.
+- **Up to date.** The pull request is closed if still open, and
+  `upstream-sync-check` is deleted.
 
-  The issue is created the first time, edited after that, and gets a comment
-  when upstream's head moves. Creating the issue and each comment notify the
-  repository's watchers.
-- **Up to date.** The issue is closed.
-- **Never** pushes, merges or opens pull requests.
+Merge with **Create a merge commit**, not squash or rebase, so later runs see the
+upstream commits as merged. The private-data tests (bots, retail maps) do not run
+in CI; run them locally after a merge.
 
-The logic lives in `.github/scripts/upstream_watch.sh`. `DRY_RUN=1` prints the
-issue instead of calling `gh`, so it can be tried locally from a full clone with an
-`upstream` remote. Scheduled workflows run only from the default branch, so the
-workflow file must be on that branch.
+Setup:
+- The repository must allow it: Settings > Actions > General > Workflow
+  permissions > *Allow GitHub Actions to create and approve pull requests*.
+- Scheduled workflows run only from the default branch, so the workflow file must
+  be on that branch.
+
+The logic lives in `.github/scripts/upstream_sync.sh`. `DRY_RUN=1` prints the
+pushes and the pull request instead of acting, so it can be tried locally from a
+full clone with an `upstream` remote.
 
 ## Push and reproduce
 
