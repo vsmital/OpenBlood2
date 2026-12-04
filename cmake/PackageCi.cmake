@@ -22,7 +22,7 @@ file(COPY "${build}/game/blood2${suffix}" "${source}/LICENSE" "${source}/NOTICE"
 file(COPY "${build}/game/lang" DESTINATION "${package}")
 file(COPY "${source}/Documentation/ci_builds.md" DESTINATION "${package}")
 file(COPY "${source}/Documentation/implementation/provenance.md" DESTINATION "${package}/Documentation/implementation")
-file(COPY "${source}/config/blood2.example.ini" DESTINATION "${package}/config")
+file(COPY "${source}/config/blood2.example.ini" "${source}/config/bot_skills.example.cfg" DESTINATION "${package}/config")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   # Only Linux links OpenSSL (libcurl's TLS); Windows uses Schannel, Apple NSURLSession.
   if(NOT EXISTS "$ENV{OPENSSL_LICENSE}")

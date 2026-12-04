@@ -36,6 +36,7 @@ file(COPY "${source}/Documentation/implementation/sources/m9_foundation_sources.
 file(WRITE "${package}/README.txt"
     "OpenBlood2 dedicated server: Bloodbath, Team and CTF over the network, with optional bots (--bots N).\nSee Documentation/dedicated_server.md for data configuration and usage.\n")
 file(COPY "${source}/Documentation/implementation/provenance.md" DESTINATION "${package}/Documentation/implementation")
+file(COPY "${source}/config/bot_skills.example.cfg" DESTINATION "${package}/config")
 if(CMAKE_HOST_WIN32)
     file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" redist)
     file(GLOB runtime "${redist}/x64/Microsoft.VC*.CRT/*.dll")

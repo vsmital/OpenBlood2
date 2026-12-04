@@ -34,6 +34,11 @@ engine (SDL3/SDL_GPU). This is a fork of
   - **Command line:** `--bots N` and `--bot-skill 1..5`, for the game and
     `blood2-server`.
   - A joining player takes a bot's slot, and the bot returns when a slot is free.
+- **Tunable skill.** An optional `bot_skills.cfg` in the user directory can change
+  any level's reaction time, aim error, turn rate, fire cone, vision distance,
+  awareness and hearing. Copy `config/bot_skills.example.cfg` (shipped in every
+  archive), keep only the lines you change, and edit them. A file with an invalid
+  value is ignored as a whole, and the match logs why.
 
 ## Play
 
@@ -55,6 +60,20 @@ From the command line:
 ```sh
 blood2 --data-dir "/path/to/Blood II" --host multi/bb_crypt --bots 5 --bot-skill 3
 blood2-server --data-dir "/path/to/Blood II" --world multi/ctf_cabana --mode ctf --bots 8
+```
+
+The user directory, where `bot_skills.cfg` goes, is:
+- Windows: `%APPDATA%\OpenBlood2\Blood2`
+- Linux: `~/.local/share/OpenBlood2/Blood2`
+- macOS: `~/Library/Application Support/OpenBlood2/Blood2`
+
+The file is read whenever a match starts, on the graphical host or
+`blood2-server`. For example:
+
+```ini
+# Easy bots react even slower; expert bots see across any map.
+1.reaction=2.0
+5.vision=10000
 ```
 
 Releases are pre-releases tagged `v<upstream version>-bots.<n>`. Each release lists
