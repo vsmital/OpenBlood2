@@ -1,7 +1,10 @@
 # Continuous integration and downloadable builds
 
 [CI](https://github.com/demonixis/OpenBlood2/actions/workflows/ci.yml)
-runs on GitHub-hosted runners for pushes, pull requests and manual dispatches.
+runs on GitHub-hosted runners for pushes to `main`, `v*` tags, pull requests and
+manual dispatches (Actions > CI > Run workflow, for any other branch). Pushes to
+other branches start nothing, so a feature branch builds through its pull request
+or a manual run.
 GitLab remains the `origin` remote; GitHub is the `github` remote. No GitLab
 runner, personal access token or repository secret is needed by this workflow.
 

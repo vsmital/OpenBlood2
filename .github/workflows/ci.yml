@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Other branches build on demand (Run workflow) or through a pull request.
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
