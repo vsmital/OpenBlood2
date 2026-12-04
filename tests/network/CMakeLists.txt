@@ -639,6 +639,8 @@ if(BLOOD2_TEST_DATA_DIR)
     set_tests_properties(network.bot_team PROPERTIES LABELS "headless;network;bots;combat;private-data" TIMEOUT 600)
     add_test(NAME network.bot_ctf COMMAND network_server_bot_tests ctf "${BLOOD2_TEST_DATA_DIR}")
     set_tests_properties(network.bot_ctf PROPERTIES LABELS "headless;network;bots;combat;private-data" TIMEOUT 900)
+    add_test(NAME network.bot_alternate COMMAND network_server_bot_tests alternate "${BLOOD2_TEST_DATA_DIR}")
+    set_tests_properties(network.bot_alternate PROPERTIES LABELS "headless;network;bots;combat;private-data" TIMEOUT 900)
     if(BLOOD2_BOT_SOAK)
         # Every retail bb_ map, 6 bots, 300 simulated seconds each: no bot, movement or
         # control failure, no bot warning, at most 5 stuck bots per map (bb_bridge: 1-5

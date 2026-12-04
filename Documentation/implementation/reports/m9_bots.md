@@ -1010,3 +1010,49 @@ were on its off-graph spot, as before ladders.
 | `bb_condemned` | 4 | 4 | 2 | 3 |
 | `bb_dustbowl` | 2 | 2 | 1 | 1 |
 | `bb_rooftop` | 3 | 4 | 0 | 0 |
+
+### Alternate fire (lot B7, 2026-12-04)
+
+Bots now fire the original alternates of the shotgun, M16, Tesla cannon,
+Howitzer, napalm cannon, flare gun, Life Leech and knife (and the Nightmares
+Combat shotgun). The choice and aim rules are in the
+[bot contracts](../../contracts/bot_contracts.md#b7-alternate-fire).
+
+- **Reserves were tuned to hold at least one shot.** A Life Leech reserve of 1.5
+  shots needed 150 focus, but magic 1 holds 100, so the push never fired. A
+  Howitzer reserve of 2 needed 10 shells, but strength 1 holds 5. Both reserves
+  are now 1.
+- **Combat shotgun is not tested.** It is weapon 52, a Nightmares add-on, so
+  retail data cannot give it.
+
+`network_server_bot_tests alternate` on bb_crypt (4 bots, skill 5, 40 s per
+weapon, single weapon with infinite ammunition):
+
+| Weapon | Server alternate fires | Bot firing ticks |
+| --- | ---: | ---: |
+| Shotgun | 23 | 3127 |
+| M16 | 10 | 2647 |
+| Tesla cannon | 33 | 1773 |
+| Howitzer | 15 | 1833 |
+| Napalm cannon | 14 | 1785 |
+| Flare gun | 25 | 3637 |
+| Life leech | 11 | 3616 |
+| Knife | 34 | 2525 |
+
+9,367 of 20,943 firing ticks used the alternate. A tick holding the button
+counts once, so fires are far fewer than ticks: the original reload and charge
+timers set the real rate. There were no bot, movement or control failures.
+
+The first `network.bot_ctf` run with alternates stopped the server on a bot M16
+grenade resting 8e-5 inside a ctf_cabana crease. This was a server bug that hits
+humans too. With more grenades in play, the full run then found a bounced grenade
+inside a dead player (bb_crypt Team) and a lift stopped flush on one. Model
+projectile flight now takes the 0.01 contact overlap tolerance, and a bounced
+grenade separates from or is held against any obstacle object (see the
+[grenade contact report](downtown_grenade_contact.md#crease-contact-in-the-world-2026-12-04)).
+
+All-maps Bloodbath soak with alternates and the grenade fix: passed, 18 maps, 6
+bots, 300 s each, 0-3 stalls per map (bb_brownstar's lift and bb_deathcanyon's
+off-graph spot, as before), 2,202 frags in all. The full headless suite passes;
+`network.ctf_capture_processes` failed once only when run in parallel with
+everything else and passes alone.

@@ -218,3 +218,13 @@ A synthetic compound-shell regression checks a diagnostic actor on the top
 face, dimensions, correction count and subsequent ground height. The real
 Train Station three-difficulty smoke test requires all authored actors to
 initialize and remain healthy after simulation.
+
+## Model projectile world creases
+
+Model projectile flight (grenades, rocks, bombs) normally keeps strict start
+overlaps. When a substep starts at most 0.01 inside world geometry or an object
+(a crease, or a mover stopped flush), the sweep is retried with the MoveObject
+tolerance. The result is a fraction-zero contact that never goes deeper, counted
+in `CProjectile::tolerated_overlaps`. Deeper overlaps keep the projectile rules
+(deeper world overlaps fail). See the
+[grenade contact report](../implementation/reports/downtown_grenade_contact.md#crease-contact-in-the-world-2026-12-04).

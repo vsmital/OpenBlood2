@@ -49,6 +49,7 @@ class CProjectile : public BaseClass
     OpenBlood2::RadiusDamageReport targets;
     std::string error, trail_error;
     std::uint64_t flight_steps = 0;
+    std::uint64_t tolerated_overlaps = 0; // Contacts taken within the 0.01 start-overlap tolerance.
     DDWORD flags = FLAG_VISIBLE | FLAG_TOUCH_NOTIFY | FLAG_REMOVEIFOUTSIDE | FLAG_FORCECLIENTUPDATE |
                    FLAG_POINTCOLLIDE | FLAG_NOSLIDING;
     // The m_fStartTime most subclasses shadow with their constructor's GetTime() (the 0.01-second

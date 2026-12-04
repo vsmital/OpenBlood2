@@ -96,7 +96,7 @@ output. Lot B4 adds host-page `Bots`/`Bot skill` rows, host pause-menu add/remov
 and a kept bot count: network admission uses `evict_bot` (keeps the count, the bot
 returns when a slot is free within `set_bot_capacity`), only `remove_bot` lowers
 it, and LAN offers count humans only. In team modes a ready shot waits while a teammate is across the line or inside a splash
-weapon's damage radius (`bot_shot_blocked`); Lot B6 adds CTF goals (grab, capture, return, guard; a third of each team defends): stands are static knowledge, flag status comes from the replica and a flag away from its stand is known only once the bot sees it or its carrier; Team regrouping is later. Keep `runtime_properties` on
+weapon's damage radius (`bot_shot_blocked`); Lot B6 adds CTF goals (grab, capture, return, guard; a third of each team defends): stands are static knowledge, flag status comes from the replica and a flag away from its stand is known only once the bot sees it or its carrier. Lot B7 fires eight original alternates (`bot_alternate`: band, ammunition reserve, grenade lob) through ordinary weapon frames, with alternate data from the original definitions; Team regrouping is later. Keep `runtime_properties` on
 every lambda-built property list in `registration.cpp`: without it, MSVC 19.44
 leaves some ClassInfo records zeroed and no server session can start.
 
@@ -109,8 +109,10 @@ The [grenade contact correction](Documentation/implementation/reports/downtown_g
 allows an unbounced CGrenade's embedded start only against a living character,
 delivering the original contact without moving the grenade; a bounced one that
 cannot separate from a living character (lying under a standing player) also takes
-that contact in place and holds still. Preserve deferred
-double explosion, callback removal, other embedded-start refusals and detailed
+that contact in place and holds still. A model projectile starting at most 0.01 inside world
+geometry or an object takes the MoveObject overlap tolerance as a contact, and a bounced grenade separates
+from or is held against any obstacle object (dead bodies, movers). Preserve deferred
+double explosion, callback removal, deeper world embedded-start refusals and detailed
 sweep diagnostics. Effect alpha outside 0..1 is clamped only at presentation
 (`presented_alpha`); the original fade formulas keep their raw values. The exact Downtown encounter and VFX stress-pool failure
 remain unverified/open respectively.

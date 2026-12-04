@@ -248,6 +248,8 @@ namespace OpenBlood2
         }
         // Brain (lot B3).
         std::uint64_t bot_sightings = 0, bot_shots = 0, bot_weapon_switches = 0, bot_item_goals = 0, bot_chases = 0;
+        std::uint64_t bot_alternate_shots = 0; // Ticks firing the alternate (part of bot_shots).
+        std::uint64_t weapon_alternate_fires = 0; // Authoritative alternate fires, every player.
         std::uint64_t bot_escapes = 0, bot_item_approaches = 0, bot_items_abandoned = 0;
         // Hearing (B5): enemy sounds a bot perceived, and goals it took from them.
         std::uint64_t bot_sounds_heard = 0, bot_hearings = 0;

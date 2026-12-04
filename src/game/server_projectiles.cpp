@@ -92,8 +92,22 @@ namespace OpenBlood2
             }
             const auto destination = vector_add(record->state.m_Pos, displacement);
             CollisionHit hit;
-            const auto query =
-                sweep_scene(h, record->state.m_Pos, destination, record->dimensions, hit, ids);
+            auto query = sweep_scene(h, record->state.m_Pos, destination, record->dimensions, hit, ids);
+            // A float-rounded crease contact can leave the box a hair inside the world
+            // (ctf_cabana 2026-12-04: a bot M16 grenade 8e-5 deep, falling into a
+            // crease), or a mover can stop flush against it (a lift at depth 0). Take it
+            // as a contact under the MoveObject overlap tolerance (contact overlap
+            // contracts) instead of failing the simulation; deeper overlaps keep the
+            // strict rules below.
+            if (query == CollisionQuery::Hit && hit.start_solid && hit.penetration <= .01)
+            {
+                CollisionHit tolerant;
+                query = sweep_scene(h, record->state.m_Pos, destination, record->dimensions, tolerant, ids, nullptr,
+                                    .01);
+                hit = tolerant;
+                if (query == CollisionQuery::Hit && hit.allowed_overlap)
+                    ++grenade->tolerated_overlaps;
+            }
             // Nonsolid grenades can be overtaken by a character during the preceding
             // body phase. The source's first live-character touch explodes even when
             // the boxes already overlap. Deliver that contact at the current position;
@@ -105,18 +119,19 @@ namespace OpenBlood2
                 ((assault && assault->bounces_left == 5) || (rock && rock->bounces_left == 5)) && character &&
                 !character->m_damage.IsDead();
             std::optional<DVector> separated_bounce;
+            // Any other obstacle object too (bb_crypt 2026-12-04: a grenade 2 deep in a
+            // dead player's body): none of them may stop the match.
             if (query == CollisionQuery::Hit && hit.start_solid && m16_grenade && assault->bounces_left < 5 &&
-                character && !character->m_damage.IsDead())
+                hit.object)
             {
                 separated_bounce = leave_box_overlap(h, record->state.m_Pos, record->dimensions, hit, ids);
             }
-            // A bounced grenade resting under a standing character (floor below, body
-            // above) cannot separate. The original engine only touches it: deliver the
+            // A bounced grenade that cannot separate (under a standing character: floor
+            // below, body above) is only touched by the original engine: deliver the
             // contact where it lies, without moving it, and hold it still until the
-            // character leaves or the fuse runs out. Never stop the simulation for it.
+            // obstacle leaves or the fuse runs out. Never stop the simulation for it.
             const bool held_under_character = query == CollisionQuery::Hit && hit.start_solid && m16_grenade &&
-                                              assault->bounces_left < 5 && character &&
-                                              !character->m_damage.IsDead() && !separated_bounce;
+                                              assault->bounces_left < 5 && hit.object && !separated_bounce;
             if (held_under_character)
             {
                 velocity = {};

@@ -837,6 +837,77 @@ namespace
         std::cout << "Retail bb_area15 lift ride: boarded, carried up by the original Door and stepped off passed\n";
         return true;
     }
+    // Alternate fire: four skill-5 bots on bb_crypt, each holding only one weapon
+    // with infinite ammunition (re-armed after every respawn), 40 s per weapon.
+    // The weapon frames must make the server fire that weapon's alternate.
+    bool alternate(const char* data, const char* only)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 4;
+        rules.bot_skill = 5;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        struct Row
+        {
+            DBYTE type;
+            const char* name;
+            std::uint64_t alternates = 0, shots = 0;
+        };
+        // The Combat Shotgun (52) is a Nightmares add-on weapon: retail data cannot obtain it.
+        std::vector<Row> rows{{WEAP_SHOTGUN, "shotgun"},   {WEAP_ASSAULTRIFLE, "m16"}, {WEAP_TESLACANNON, "tesla"},
+                              {WEAP_HOWITZER, "howitzer"}, {WEAP_NAPALMCANNON, "napalm"}, {WEAP_FLAREGUN, "flare"},
+                              {WEAP_LIFELEECH, "life leech"}, {WEAP_MELEE, "knife"}};
+        bool ok = true;
+        for (auto& row : rows)
+        {
+            if (only && std::string_view(row.name) != only)
+                continue;
+            const auto fires = session.weapon_alternate_fires, shots = session.bot_shots;
+            for (unsigned i = 0; i < 60 * 40; ++i)
+            {
+                if (i % 30 == 0)
+                    for (const auto id : session.game().objects.snapshot())
+                        if (auto* record = session.game().objects.get(id))
+                            if (auto* player = dynamic_cast<CPlayerObj*>(record->game.get());
+                                player && !player->m_damage.IsDead())
+                            {
+                                auto& inventory = player->m_InventoryMgr;
+                                const auto* current = inventory.CurrentWeapon();
+                                if (!current || current->data.m_nType != row.type || inventory.HasWeapon(WEAP_BERETTA))
+                                {
+                                    inventory.ClearWeapons();
+                                    inventory.ObtainWeapon(row.type);
+                                    inventory.ChangeWeapon(row.type);
+                                }
+                                inventory.SetInfiniteAmmo(true);
+                            }
+                CHECK(session.tick(error));
+                for (const auto& warning : session.take_warnings())
+                {
+                    error = warning;
+                    CHECK(warning.find("Bot") == std::string::npos);
+                }
+            }
+            row.alternates = session.weapon_alternate_fires - fires;
+            row.shots = session.bot_shots - shots;
+            std::cout << "  " << row.name << ": alternate fires " << row.alternates << ", firing ticks " << row.shots
+                      << '\n';
+            ok = ok && row.alternates > 0;
+        }
+        std::cout << "alternate ticks " << session.bot_alternate_shots << " of " << session.bot_shots << '\n';
+        CHECK(ok);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail bot alternate fire: every chosen alternate fired by the server passed\n";
+        return true;
+    }
     // Ladders: one bot, brain and roaming off, is sent to the foot of the first
     // ladder on `world` whose shortest route up is its ladder link (or ladder
     // `index` when not negative), then up to the top node and back down, by
@@ -1899,6 +1970,8 @@ int main(int argc, char** argv)
                    : 1;
     if (argc == 3 && std::string_view(argv[1]) == "door")
         return door(argv[2]) ? 0 : 1;
+    if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "alternate")
+        return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "lift")
         return lift(argv[2]) ? 0 : 1;
     if (argc >= 3 && argc <= 5 && std::string_view(argv[1]) == "ladder") // ladder <data> [world] [index]

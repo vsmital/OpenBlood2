@@ -30,7 +30,8 @@ is new engine/game code, not a source port. Progress is recorded in the
 | B4 | Host page bot rows, in-session add/remove, kept bot count, human-only LAN player count | Implemented; server and setup tests pass on Windows/MSVC (graphical client unbuilt there) |
 | B5 | Hearing: enemy noises from the client audio stream turn and send the bot | Implemented; tests pass on Windows/MSVC |
 | B6 | CTF goals: take, carry and capture the enemy flag, return the own flag, guard stands | Implemented; tests pass on Windows/MSVC |
-| — | Team regrouping, alternate fire | Later |
+| B7 | Alternate fire for eight original weapons | Implemented; tests pass on Windows/MSVC |
+| — | Team regrouping, item use | Later |
 
 ## B1 headless bot client
 
@@ -386,7 +387,7 @@ they are tuning kept in `bot_brain.cpp`.
     speed. The view turns at the skill's turn rate.
   - Primary fire waits the skill's reaction time after acquisition. It needs the
     target in view, in range, loaded hands (or melee) and an aim error inside the
-    target's angular size plus the skill's cone. Alternate fire is unused.
+    target's angular size plus the skill's cone. Alternate fire: lot B7.
   - **Teammates in the way (team modes, 2026-12-03).** A ready shot is held
     (`bot_friendly_holds`, counted per tick) when a visible teammate's box,
     widened by 16 units plus 0.06 per unit of distance for spread, crosses the
@@ -467,7 +468,7 @@ Preserve:
 - one weapon switch per decision window;
 - per-bot draws kept off game RNG sequences;
 - held shots for teammates in the line or splash radius in team modes only;
-- no alternate fire or item use until a later lot;
+- no item use until a later lot (alternate fire: lot B7);
 - unchanged rules for humans.
 
 ## B4 host controls
@@ -561,3 +562,58 @@ Preserve:
 - captures, returns and grabs only by touch through the original FlagObjects and
   CPlayerObj rules (no bot-only rule);
 - unchanged Bloodbath and Team behaviour.
+
+## B7 alternate fire
+
+Bots fire the original alternates of eight weapons (`bot_alternate`,
+`bot_brain.cpp`). Bands and reserves are bot tuning. Ammunition use, projectile
+speed and damage radius come from the original alternate definitions.
+
+| Weapon | Band (units) | Alternate |
+| --- | --- | --- |
+| Shotgun | 0–300 | both barrels (16 vectors) |
+| Assault rifle (M16) | 260–550 | grenade from the separate pool 5, lobbed |
+| Combat shotgun (Nightmares) | 260–550 | gas grenade from pool 5, lobbed |
+| Tesla cannon | 250–1500 | bolts, reserve two shots |
+| Howitzer | 350–2000 | cluster shell |
+| Napalm cannon | 400–1200 | napalm, reserve two shots |
+| Flare gun | 200–900 | flare burst, reserve two shots |
+| Life leech | 0–300 | push within 450 |
+| Knife | 0–70 | heavy slash |
+
+The other alternates are left out:
+- the Beretta, Mac-10, Singularity and Vulcan alternates repeat the primary;
+- sniper zoom and the Orb's guided camera are views, not shots;
+- the Death Ray alternate has a range of 1;
+- a Voodoo miss costs 100 self damage;
+- the Flayer portal is stationary.
+
+- **Choice.**
+  - The alternate fits when the target is visible, inside the alternate band, and
+    the held hand's alternate ammunition (from the private loadout) covers
+    `reserve` alternate shots.
+  - While it fits, the choice is drawn again every second. The alternate is taken
+    with probability 0.35 + 0.5 × awareness.
+  - The primary rules (band, loaded hands) do not apply to a chosen alternate.
+    The teammate check uses the alternate's splash radius.
+- **Aim.**
+  - Leading uses the alternate projectile speed.
+  - Grenades (`lob`) also aim above the target by their drop over the flight
+    time, using the bot's own CMoveMgr gravity.
+- **Wire.** A chosen alternate sets the weapon frame's `alternate` bit instead of
+  `primary`. The server replays it through the same `TimelineWeapon` path as a
+  human's, with the original ammunition checks.
+- **Counters.**
+  - `bot_alternate_shots`: firing ticks on the alternate, part of `bot_shots`.
+  - `weapon_alternate_fires`: authoritative alternate fires by every player.
+- **Test.** `network.bot_alternate` runs bb_crypt with 4 expert bots for 40 s
+  per weapon. Every 30 ticks it gives each living player only that weapon, with
+  infinite ammunition, and requires at least one server alternate fire per
+  retail weapon. The Combat shotgun is an add-on weapon and is not tested with
+  retail data.
+
+Preserve:
+- alternates only through weapon frames and the original timeline (no bot-only
+  rule);
+- ammunition read from the private loadout only;
+- alternate data from the original definitions.

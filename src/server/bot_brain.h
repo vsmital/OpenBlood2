@@ -53,6 +53,20 @@ namespace OpenBlood2
     const BotWeapon* bot_weapon(DBYTE type);
     // Preference adjusted for the distance to the target (0 when unusable there).
     float bot_weapon_score(const BotWeapon&, float distance);
+    // When a bot uses a weapon's alternate fire: within [near, far] of the target,
+    // while the alternate ammunition covers `reserve` alternate shots. Band and
+    // reserve are bot tuning; ammunition use, projectile speed and damage radius
+    // come from the original alternate definition. `lob`: a gravity projectile
+    // (grenades), aimed above the target by its drop over the flight.
+    struct BotAlternate
+    {
+        DBYTE type = 0;
+        float near = 0, far = 0, reserve = 1;
+        float use = 0, speed = 0, radius = 0;
+        bool lob = false;
+    };
+    // Nullptr for a weapon whose alternate the brain does not use.
+    const BotAlternate* bot_alternate(DBYTE type);
 
     // What a powerup model is worth to a bot (Models/Powerups/<name>.abc, the file a
     // client renders), given its health, armor and whether it owns the weapon.

@@ -59,3 +59,35 @@ contacts in place, keep the position and zero velocity, keep touching with no
 bounces left, and after the character is removed the grenade falls onto the body
 below. All 1,154 public headless tests pass; the private-data M16, explosion and
 network tests pass (the multi-process network tests run serially).
+
+## Crease contact in the world (2026-12-04)
+
+A CTF bot match (`network.bot_ctf`, ctf_cabana) stopped when a bot's M16 grenade
+started a flight substep 8.2e-5 units inside world polygon 2388. It was falling
+with almost no horizontal speed after a contact. The `+0.001` normal offset after
+one face had left it a hair inside an adjoining face, the float-rounded crease case
+the [contact overlap policy](../../contracts/contact_overlap_contracts.md) already
+tolerates for MoveObject. Bots made it visible by firing M16 alternates (lot B7),
+but a human's grenade can do the same.
+
+Model projectile flight now opts in narrowly:
+- **When.** Only a start overlap of at most 0.01 (world or object) retries the
+  substep with that tolerance. In the same run, a ctf_cabana lift stopped at
+  depth 0 against a grenade.
+- **Result.** The overlap becomes an ordinary contact at fraction zero: never
+  deeper, free to leave or slide. `CProjectile::tolerated_overlaps` counts these.
+- **Bounced M16 grenades and any object.** The separation and hold-in-place rules
+  above now cover any obstacle object, not only a living character. The full
+  headless run found a bounced grenade 2 units inside a dead player's body on
+  bb_crypt (Team).
+- **Unchanged.** Unbounced first contact with a living character, and deeper world
+  overlaps, still fail as before.
+
+The old embedded-start check in `assault.failure` placed the grenade box exactly
+flush with a 2×2×2 wall box (half-size 1 inside half-size 1, depth 0), which is
+this tolerated case. It now uses a wall face 0.5 units inside the grenade box,
+which still fails. `assault.held_under_character` adds a bounced grenade inside a dead character and
+an unbounced one 0.005 inside an object, and neither fails. A new check in
+`assault.failure` shows that the same grenade 8e-5 deep in a
+floor while falling makes a contact and no failure, and that 0.05 deep still
+fails.

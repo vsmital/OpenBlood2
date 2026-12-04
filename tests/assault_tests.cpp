@@ -287,6 +287,23 @@ namespace
         // Once the character leaves, it falls onto the body below as usual.
         CHECK(g.objects.remove(above->m_hObject) && g.objects.finish_frame());
         CHECK(p->AdvanceFlight(.05) && !p->failed && p->held_contacts == 4 && r->state.m_Pos.y < position.y);
+        // bb_crypt 2026-12-04: a bounced grenade inside a dead player's body (any
+        // obstacle object, not only a living character) separates or is held; and an
+        // unbounced one a hair inside an object (a lift stopped at depth 0) takes the 0.01
+        // overlap tolerance. Neither stops the simulation.
+        auto* dead = victim(g, {800, 100, 800});
+        CHECK(dead);
+        dead->m_damage.m_bDead = DTRUE;
+        CHECK(dead->m_damage.IsDead());
+        p = test_assault::grenade(g, {800, 102, 800}, {0, -1, 0}, 20);
+        CHECK(p);
+        p->bounces_left = 1;
+        CHECK(p->AdvanceFlight(.01) && !p->failed);
+        CHECK(g.objects.remove(p->m_hObject) && g.objects.finish_frame());
+        p = test_assault::grenade(g, {800, 100 + 10 + grenade_dims.y - .005f, 800}, {0, -1, 0}, 20);
+        CHECK(p && p->bounces_left == 5);
+        CHECK(p->AdvanceFlight(.01) && !p->failed && p->tolerated_overlaps >= 1);
+        CHECK(g.objects.remove(p->m_hObject) && g.objects.finish_frame());
         CHECK(g.unload_world());
         return true;
     }
@@ -368,8 +385,9 @@ namespace
         h = p->m_hObject;
         c->remove_on_touch = h;
         CHECK(p->AdvanceFlight(.2) && c->touches == 1 && g.objects.finish_frame() && !g.objects.get(h));
-        // An embedded world box is still invalid even with a live actor nearby.
-        auto wall = test_brush::box("embedded", {299, 99, 299}, {301, 101, 301});
+        // A world face 0.5 units inside the box (past the 0.01 contact tolerance) is
+        // still invalid even with a live actor nearby.
+        auto wall = test_brush::box("embedded", {299.5f, 95, 295}, {305, 105, 305});
         for (auto& surface : wall.surfaces)
             surface.flags = 1;
         std::string error;
@@ -378,6 +396,30 @@ namespace
         p = test_assault::grenade(g, {300, 100, 300});
         CHECK(p && !p->AdvanceFlight(.01) && p->failed && !p->m_bExplode && c->touches == 1);
         CHECK(g.objects.diagnostics().back().find("Model projectile sweep failed: CGrenade") != std::string::npos);
+        CHECK(g.objects.finish_frame());
+        // ctf_cabana 2026-12-04: a hair (8e-5) inside the floor and falling is a contact
+        // under the 0.01 overlap tolerance, not a failure; 0.05 deep still fails.
+        auto ground = test_brush::box("ground", {500, 0, 500}, {700, 90, 700});
+        for (auto& surface : ground.surfaces)
+            surface.flags = 1;
+        CHECK(g.collision.build(ground, error));
+        for (const float depth : {8e-5f, .05f})
+        {
+            p = test_assault::grenade(g, {600, 200, 600}, {0, -1, 0}, 20);
+            CHECK(p);
+            DVector dims;
+            CHECK(g.server.GetObjectDims(p->m_hObject, &dims) == DE_OK);
+            DVector embedded{600, 90 + dims.y - depth, 600};
+            CHECK(g.server.TeleportObject(p->m_hObject, &embedded) == DE_OK);
+            p->bounces_left = 2;
+            const bool ok = p->AdvanceFlight(.01);
+            if (depth < .01f)
+                CHECK(ok && !p->failed && p->tolerated_overlaps >= 1 && p->contacts >= 1 &&
+                      g.objects.get(p->m_hObject)->state.m_Pos.y >= embedded.y);
+            else
+                CHECK(!ok && p->failed && p->tolerated_overlaps == 0);
+            CHECK(g.objects.remove(p->m_hObject) && g.objects.finish_frame());
+        }
         CHECK(g.unload_world() && g.objects.snapshot().empty());
         return true;
     }

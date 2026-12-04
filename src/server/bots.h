@@ -52,6 +52,9 @@ namespace OpenBlood2
         int strafe = 1;
         std::uint64_t next_sight = 0, next_think = 0, next_error = 0, strafe_until = 0, switch_tick = 0;
         std::array<std::uint64_t, 16> empty_until{}; // Weapon slots seen without ammunition.
+        // Alternate fire: whether it is used, decided again from this tick on.
+        bool alternate = false;
+        std::uint64_t alternate_until = 0;
         ObjectId item;              // Pickup being collected.
         // Pickups no route reached, each skipped until its tick (expired entries
         // are dropped on the next item choice, so the list stays within the pickups).

@@ -190,6 +190,55 @@ namespace OpenBlood2
         return distance > weapon.far ? weapon.preference * .6f : weapon.preference;
     }
 
+    const BotAlternate* bot_alternate(DBYTE type)
+    {
+        // Alternates worth more than the primary at some range. Left out: the
+        // sniper rifle (zoom), the Orb (a guided orb with its own camera), the
+        // Death Ray (field-of-view damage, range 1), the Singularity (same as its
+        // primary), the Flayer (a stationary trap), Voodoo (a miss costs the
+        // shooter 100 damage) and the Beretta/Mac-10/Vulcan (no more damage a
+        // second). Near bands keep splash alternates outside their radius.
+        struct Row
+        {
+            DBYTE type;
+            float near, far, reserve;
+            bool lob;
+        };
+        static constexpr std::array<Row, 9> rows{{
+            {WEAP_SHOTGUN, 0, 300, 1, false},        // Both barrels: 16 vectors of 8-12.
+            {WEAP_COMBATSHOTGUN, 260, 550, 1, true}, // Gas grenade, radius 200.
+            {WEAP_ASSAULTRIFLE, 260, 550, 1, true},  // Grenade, 100-140, radius 200.
+            {WEAP_TESLACANNON, 250, 1500, 2, false}, // 25 cells, 100-150, radius 150.
+            {WEAP_HOWITZER, 350, 2000, 1, false},    // Cluster shell, radius 200 (strength 1 holds 5).
+            {WEAP_NAPALMCANNON, 400, 1200, 2, false}, // Eight fireballs, radius 250.
+            {WEAP_FLAREGUN, 200, 900, 2, false},     // Eight fragments, radius 100.
+            {WEAP_LIFELEECH, 0, 300, 1, false},      // Push: 75-100 within 450 (magic 1 holds 100).
+            {WEAP_MELEE, 0, 70, 1, false},           // Heavy stab, 35-60.
+        }};
+        static const auto table = []
+        {
+            std::array<BotAlternate, rows.size()> out{};
+            for (std::size_t i = 0; i < rows.size(); ++i)
+            {
+                const auto& row = rows[i];
+                auto& alternate = out[i];
+                alternate = {row.type, row.near, row.far, row.reserve};
+                alternate.lob = row.lob;
+                if (const auto* data = weapon_definition(row.type))
+                {
+                    alternate.use = data->m_nAltAmmoUse;
+                    if (data->m_szAltProjectileClass && *data->m_szAltProjectileClass)
+                        alternate.speed = data->m_fAltProjVelocity;
+                    alternate.radius = float(data->m_nAltDamageRadius);
+                }
+            }
+            return out;
+        }();
+        const auto found = std::find_if(table.begin(), table.end(),
+                                        [&](const BotAlternate& alternate) { return alternate.type == type; });
+        return found == table.end() ? nullptr : &*found;
+    }
+
     BotItemKind bot_item(std::string_view model)
     {
         std::string name(model);

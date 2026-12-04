@@ -772,13 +772,32 @@ namespace OpenBlood2
         // Aim every tick while the enemy is in view or just left it.
         if (mind.target && ticks_ <= mind.seen_tick + 30)
         {
+            // Alternate fire: in its band with its reserve of alternate ammunition,
+            // chosen once a second (more often with skill), so a bot does not flip
+            // between the two mid-animation.
+            const auto* other = weapon ? bot_alternate(weapon->type) : nullptr;
+            const bool alternate_fits = other && mind.visible && distance >= other->near &&
+                                        distance <= other->far &&
+                                        bot.loadout->alternate_ammunition[0] >= other->use * other->reserve;
+            if (!alternate_fits)
+                mind.alternate = false;
+            else if (ticks_ >= mind.alternate_until)
+            {
+                mind.alternate = float(bot.random() % 1000) < (350 + 500 * skill.awareness);
+                mind.alternate_until = ticks_ + 60;
+            }
+            const bool use_alternate = alternate_fits && mind.alternate;
             auto point = mind.seen;
             point.y += 8; // Chest rather than the body center.
-            if (weapon && weapon->speed > 0)
+            if (const float speed = use_alternate ? other->speed : weapon ? weapon->speed : 0; speed > 0)
             {
                 // Lead a projectile by the target's measured motion (more with skill).
-                const float flight = flat(eye, point) / weapon->speed;
+                const float flight = flat(eye, point) / speed;
                 point = vector_add(point, vector_scale(mind.seen_velocity, flight * skill.awareness));
+                // A grenade falls over its flight: aim above the target by that drop
+                // (the gravity the bot's own movement uses).
+                if (use_alternate && other->lob)
+                    point.y += .5f * bot_navigation_.agent().gravity * flight * flight;
             }
             const float yaw = std::atan2(point.x - eye.x, point.z - eye.z);
             const float pitch = -std::atan2(point.y - eye.y, flat(eye, point));
@@ -796,17 +815,30 @@ namespace OpenBlood2
             mind.aiming = true;
             const float cone = std::atan2(18.f, std::max(distance, 1.f)) + skill.fire_cone;
             const bool ready = ticks_ >= mind.acquired_tick + std::uint64_t(skill.reaction * 60);
-            const bool in_range = !weapon || distance <= weapon->far * 1.3f;
-            const bool loaded = weapon && (weapon->melee || bot.loadout->ammunition[0] > 0);
-            primary = mind.visible && ready && in_range && loaded && std::abs(bot_angle(bot.yaw, yaw)) < cone &&
-                      std::abs(bot.pitch - pitch) < cone * 1.5f;
-            if (primary && bot_teammate_in_fire(bot, eye, point, weapon))
+            const bool in_range = use_alternate || !weapon || distance <= weapon->far * 1.3f;
+            const bool loaded = use_alternate || (weapon && (weapon->melee || bot.loadout->ammunition[0] > 0));
+            bool fire = mind.visible && ready && in_range && loaded && std::abs(bot_angle(bot.yaw, yaw)) < cone &&
+                        std::abs(bot.pitch - pitch) < cone * 1.5f;
+            // Team safety with the alternate's own splash radius.
+            BotWeapon checked = weapon ? *weapon : BotWeapon{};
+            if (use_alternate)
             {
-                primary = false;
+                checked.splash = other->radius > 0;
+                checked.radius = other->radius;
+            }
+            if (fire && bot_teammate_in_fire(bot, eye, point, weapon ? &checked : nullptr))
+            {
+                fire = false;
                 ++bot_friendly_holds;
             }
-            if (primary)
+            if (fire)
+            {
                 ++bot_shots;
+                if (use_alternate)
+                    ++bot_alternate_shots;
+            }
+            primary = fire && !use_alternate;
+            alternate = fire && use_alternate;
         }
 
         // In the weapon's band the fight moves directly: strafe, keep the range.
