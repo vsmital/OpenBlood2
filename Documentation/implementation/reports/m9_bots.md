@@ -960,3 +960,53 @@ trigger-operated Doors (button lifts) and ladders. Bots support only touch-start
 lifts (the bb_midgard gap above), so no attacker reaches the enemy stand and the
 teams barely meet. The Bloodbath soak was not rerun: every CTF path is behind
 `GAMETYPE_CTF`, and the steering changes act only while a CTF objective is set.
+
+### ctf_deadcities survey and ladder feet (2026-12-04)
+
+`survey <data> <filter>` now takes a map filter; a filter starting `ctf` surveys
+the CTF maps in CTF mode and adds each team's spawns, the stands' nodes, the
+routes between the stands, and the graph nodes at every ladder, fixed floor and
+lift stop. Map triggers also list their slot delays and reset.
+
+ctf_deadcities is one base built twice, 1,408 units apart: team 1's stand is in
+the lower copy, team 2's in the upper one. The only way between them is:
+
+1. From the lower base into its pit (y -1632).
+2. Up ladder 7 or 8 to the level of the `platform` Door (-1248).
+3. Up the platform, 1,008 units, into the upper copy's pit (-240).
+
+The platform has no trigger of its own: three touch-and-use map Triggers
+(`plattrig` beside its bottom, `plattrig2/3` on the top level, reset 7 s) send
+it `Trigger`; it opens after a 2-second delay and waits one second at the top.
+
+- **Ladder feet (fixed).** Its ladder volumes start 27 units above the floor, so
+  no node had its feet within a step of the volume's bottom: each volume picked
+  one node as both foot and top and the map got no ladder link. A foot node's
+  feet may now be a step or half a body (the larger) under the volume, so a body
+  standing there still overlaps it. ctf_deadcities gets 10 ladder links and the
+  platform's bottom level now joins stand 1 both ways; bb_bridge gains two
+  links (`bobladder2`, `ladder99`) and `climbdamnu` now starts from the floor
+  (-110) instead of a ledge (14).
+- **The platform cannot move (not fixed).** Three decorative chain brushes
+  (`chain1-3`, solid, no GOTHRUWORLD) pass through it from -1280 to -96. Under
+  the door contract's rule (a GOTHRUWORLD mover passes only world models that
+  also carry the flag), the first move starts inside a chain and is refused,
+  every update, for humans too. Map-trigger lift links (ride up touching
+  `plattrig` from the platform rim, call it with `plattrig2/3` and ride down)
+  were built and gave routes between the stands (358/357 nodes), but were
+  dropped with the lift: changing the mover rule for one CTF map would change
+  solo doors. ctf_deadcities stays unplayable for bots.
+
+All-maps Bloodbath soak with the ladder rule: passed, 18 maps, stalls 0-4 per
+map. bb_bridge (4 stalls, bots against walls while chasing) and bb_cabana (2)
+rerun alone gave 0 stalls each (98 and 130 frags); bb_deathcanyon's 3 stalls
+were on its off-graph spot, as before ladders.
+
+| Ladder map | Links before | Links after | Climbs before | Climbs after |
+| --- | ---: | ---: | ---: | ---: |
+| `bb_bloodarena` | 12 | 12 | 47 | 35 |
+| `bb_bridge` | 8 | 10 | 6 | 16 |
+| `bb_cabana` | 2 | 2 | 3 | 5 |
+| `bb_condemned` | 4 | 4 | 2 | 3 |
+| `bb_dustbowl` | 2 | 2 | 1 | 1 |
+| `bb_rooftop` | 3 | 4 | 0 | 0 |

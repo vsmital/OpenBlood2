@@ -628,7 +628,8 @@ namespace
                   << session.bot_flag_goals << ", guard walks " << session.bot_guard_walks << ", frags";
         for (const auto score : session.game().server.team_frags)
             std::cout << ' ' << score;
-        std::cout << '\n';
+        std::cout << ", lift rides " << session.bot_lift_rides << " given up " << session.bot_lift_failures
+                  << ", ladder climbs " << session.bot_ladder_climbs << '\n';
         CHECK(session.bot_flag_goals > 0 && session.bot_guard_walks > 0);
         CHECK(totals.grabs >= 2 && totals.captured > 0);
         CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
@@ -1057,8 +1058,10 @@ namespace
     // Diagnostic: per Bloodbath map, the world models and containers bots may meet,
     // with the walkable (normal.y >= 0.5) top area of each class against the primary
     // world's, which is the only geometry navigation nodes sample.
-    bool survey(const char* data)
+    bool survey(const char* data, const char* filter = nullptr)
     {
+        // A filter starting "ctf" surveys the CTF maps in CTF mode, else Bloodbath maps.
+        const bool ctf = filter && std::string_view(filter).starts_with("ctf");
         std::string error;
         Config config;
         config.data_dir = path_from_utf8(data);
@@ -1067,7 +1070,8 @@ namespace
             Resources resources;
             CHECK(resources.mount_game(config, error));
             for (const auto& [path, entry] : resources.index())
-                if (path.starts_with("worlds/multi/bb_") && path.ends_with(".dat"))
+                if (path.starts_with(ctf ? "worlds/multi/ctf_" : "worlds/multi/bb_") && path.ends_with(".dat") &&
+                    (!filter || path.find(filter) != std::string::npos))
                     maps.push_back(path.substr(7, path.size() - 11));
         }
         std::sort(maps.begin(), maps.end());
@@ -1084,7 +1088,7 @@ namespace
             rules.end = MatchEnd::Never;
             rules.bots = 1; // Its body sizes the navigation graph.
             ServerSession session;
-            CHECK(session.start(config, map, GAMETYPE_BLOODBATH, error, rules));
+            CHECK(session.start(config, map, ctf ? GAMETYPE_CTF : GAMETYPE_BLOODBATH, error, rules));
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
             while (!session.bot_navigation_builds && !session.bot_navigation_failures &&
                    std::chrono::steady_clock::now() < deadline)
@@ -1121,7 +1125,9 @@ namespace
                     if (row.names.size() < 4)
                         row.names.insert(record->state.m_Name);
                     if (type == "Ladder")
-                        places.push_back({"ladder '" + std::string(record->state.m_Name) + "'", record->container()->min,
+                        places.push_back({"ladder '" + std::string(record->state.m_Name) + "'" +
+                                              ((record->state.m_Flags & FLAG_VISIBLE) ? "" : " (hidden)"),
+                                          record->container()->min,
                                           record->container()->max});
                 }
                 else if (record->world_model)
@@ -1198,7 +1204,8 @@ namespace
                          << (trigger->player_activate ? " use" : "") << (trigger->locked ? " locked" : "") << " ->";
                     for (const auto& slot : trigger->slots)
                         if (!slot.target.empty())
-                            line << ' ' << slot.target << ':' << slot.message;
+                            line << ' ' << slot.target << ':' << slot.message << '@' << slot.delay;
+                    line << " reset " << trigger->reset_time;
                     details.push_back(line.str());
                 }
             }
@@ -1314,6 +1321,153 @@ namespace
                 std::cout << '\n';
             }
             std::cout << "  pickups " << pickups << ", missed " << missed << '\n';
+            // CTF stands: the node the bases bound and whether a spawn reaches it.
+            if (ctf)
+            {
+                for (unsigned i = 0; i < 300 && !session.bot_bases_ready(); ++i)
+                    CHECK(session.tick(error));
+                // Reach per team: a forward search from that team's spawn markers.
+                std::array<std::vector<char>, 3> team_reach;
+                for (int team = 1; team <= 2; ++team)
+                {
+                    auto& seen = team_reach[team];
+                    seen.assign(graph.nodes().size(), 0);
+                    std::vector<std::uint32_t> queue;
+                    for (const auto id : game.objects.snapshot())
+                        if (const auto* record = game.objects.get(id))
+                            if (auto* start = dynamic_cast<GameStartPoint*>(record->game.get());
+                                start && start->GetTeamID() == team)
+                            {
+                                const auto& p = record->state.m_Pos;
+                                std::cout << "  team " << team << " spawn " << std::lround(p.x) << ','
+                                          << std::lround(p.y) << ',' << std::lround(p.z) << '\n';
+                                if (const auto node = nearest(p); node != UINT32_MAX && !seen[node])
+                                {
+                                    seen[node] = 1;
+                                    queue.push_back(node);
+                                }
+                            }
+                    std::size_t count = 0;
+                    while (!queue.empty())
+                    {
+                        const auto node = queue.back();
+                        queue.pop_back();
+                        ++count;
+                        const auto& n = graph.nodes()[node];
+                        for (auto e = n.first; e < n.first + n.count; ++e)
+                            if (const auto to = graph.edges()[e].to; !seen[to])
+                            {
+                                seen[to] = 1;
+                                queue.push_back(to);
+                            }
+                    }
+                    std::cout << "  team " << team << " reaches " << count << " nodes\n";
+                }
+                for (std::size_t b = 0; b < session.bot_bases().size(); ++b)
+                {
+                    const auto& base = session.bot_bases()[b];
+                    std::cout << "  stand " << b + 1 << " at " << std::lround(base.at.x) << ','
+                              << std::lround(base.at.y) << ',' << std::lround(base.at.z) << " node ";
+                    if (base.node == UINT32_MAX)
+                        std::cout << "none";
+                    else
+                        std::cout << base.node << " at y " << std::lround(graph.nodes()[base.node].position.y)
+                                  << (team_reach[1][base.node] ? ", team 1 reaches" : ", team 1 does not reach")
+                                  << (team_reach[2][base.node] ? ", team 2 reaches" : ", team 2 does not reach");
+                    std::cout << ", " << base.guard.size() << " guard nodes\n";
+                }
+                std::cout << "  lift links " << session.bot_lift_links << ", ladder links " << session.bot_ladder_links
+                          << '\n';
+                if (session.bot_bases().size() == 2 && session.bot_bases()[0].node != UINT32_MAX &&
+                    session.bot_bases()[1].node != UINT32_MAX)
+                {
+                    std::vector<std::uint32_t> route;
+                    const auto a = session.bot_bases()[0].node, b = session.bot_bases()[1].node;
+                    const bool up = graph.route(a, b, route);
+                    const auto up_nodes = route.size();
+                    const bool down = graph.route(b, a, route);
+                    std::cout << "  route stand 1 -> 2 " << (up ? std::to_string(up_nodes) + " nodes" : "none")
+                              << ", stand 2 -> 1 " << (down ? std::to_string(route.size()) + " nodes" : "none")
+                              << '\n';
+                }
+            }
+            // Ladders, fixed floors and lifts (every map): graph nodes around each box,
+            // the lowest and highest within two cells, and on CTF maps whether each
+            // stand routes to them and they route to each stand.
+            {
+                const auto& agent = graph.agent();
+                const auto describe = [&](std::uint32_t node)
+                {
+                    std::ostringstream text;
+                    if (node == UINT32_MAX)
+                        return std::string("none");
+                    const auto& p = graph.nodes()[node].position;
+                    text << node << " (" << std::lround(p.x) << ',' << std::lround(p.y) << ',' << std::lround(p.z)
+                         << ")";
+                    std::vector<std::uint32_t> route;
+                    for (std::size_t b = 0; b < session.bot_bases().size(); ++b)
+                        if (const auto s = session.bot_bases()[b].node; s != UINT32_MAX)
+                            text << " s" << b + 1 << (graph.route(s, node, route) ? "->" : "-/>") << "n"
+                                 << (graph.route(node, s, route) ? "->" : "-/>") << "s" << b + 1;
+                    return text.str();
+                };
+                const auto around = [&](DVector min, DVector max, float low_feet, float high_feet)
+                {
+                    std::vector<std::uint32_t> found;
+                    for (std::uint32_t i = 0; i < graph.nodes().size(); ++i)
+                    {
+                        const auto& p = graph.nodes()[i].position;
+                        const float feet = p.y - agent.half.y;
+                        const float dx = std::max({min.x - p.x, 0.f, p.x - max.x});
+                        const float dz = std::max({min.z - p.z, 0.f, p.z - max.z});
+                        if (feet >= low_feet && feet <= high_feet && std::hypot(dx, dz) <= graph.spacing() * 2)
+                            found.push_back(i);
+                    }
+                    return found;
+                };
+                for (const auto& place : places)
+                {
+                    std::cout << "  " << place.what << ' ' << std::lround(place.min.x) << ','
+                              << std::lround(place.min.y) << ',' << std::lround(place.min.z) << " .. "
+                              << std::lround(place.max.x) << ',' << std::lround(place.max.y) << ','
+                              << std::lround(place.max.z) << '\n';
+                    const auto nodes = around(place.min, place.max, place.min.y - 64, place.max.y + 64);
+                    std::uint32_t low = UINT32_MAX, high = UINT32_MAX;
+                    for (const auto n : nodes)
+                    {
+                        if (low == UINT32_MAX || graph.nodes()[n].position.y < graph.nodes()[low].position.y)
+                            low = n;
+                        if (high == UINT32_MAX || graph.nodes()[n].position.y > graph.nodes()[high].position.y)
+                            high = n;
+                    }
+                    std::cout << "    " << nodes.size() << " nodes; lowest " << describe(low) << "; highest "
+                              << describe(high) << '\n';
+                }
+                // The lift's stops: nodes beside the footprint at each stop's top.
+                for (const auto id : game.objects.snapshot())
+                {
+                    const auto* record = game.objects.get(id);
+                    const auto* door = record ? dynamic_cast<const Door*>(record->game.get()) : nullptr;
+                    if (!door || !record->world_model || std::abs(door->move_dir.y) < .9f || door->move_dist <= 0)
+                        continue;
+                    const auto& shape = *record->world_model;
+                    const auto offset = vector_subtract(record->state.m_Pos, shape.origin);
+                    const auto min = vector_add(shape.min, offset), max = vector_add(shape.max, offset);
+                    const float top = shape.max.y - shape.origin.y;
+                    for (const float stop : {door->closed_pos.y + top, door->open_pos.y + top})
+                    {
+                        const auto nodes = around(min, max, stop - agent.step - 2, stop + agent.step + 2);
+                        std::cout << "  lift '" << record->state.m_Name << "' stop " << std::lround(stop) << ": "
+                                  << nodes.size() << " nodes beside";
+                        if (!nodes.empty())
+                            std::cout << "; e.g. " << describe(nodes.front());
+                        for (const auto n : nodes)
+                            std::cout << " (" << std::lround(graph.nodes()[n].position.x) << ','
+                                      << std::lround(graph.nodes()[n].position.z) << ')';
+                        std::cout << '\n';
+                    }
+                }
+            }
         }
         return true;
     }
@@ -1749,8 +1903,8 @@ int main(int argc, char** argv)
         return lift(argv[2]) ? 0 : 1;
     if (argc >= 3 && argc <= 5 && std::string_view(argv[1]) == "ladder") // ladder <data> [world] [index]
         return ladder(argv[2], argc >= 4 ? argv[3] : "bb_cabana", argc == 5 ? std::atoi(argv[4]) : -1) ? 0 : 1;
-    if (argc == 3 && std::string_view(argv[1]) == "survey") // Diagnostic: movers and volumes per map.
-        return survey(argv[2]) ? 0 : 1;
+    if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "survey") // Diagnostic: movers and volumes per map.
+        return survey(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "team") // Diagnostic: the Team match alone.
         return team(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "match") // Diagnostic: the B3 match alone.

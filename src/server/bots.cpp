@@ -524,7 +524,9 @@ namespace OpenBlood2
             {
                 const auto& p = nodes[i].position;
                 const float feet = p.y - agent.half.y;
-                if (feet < shape.min.y - agent.step - 2 || feet > shape.max.y + agent.step + 2)
+                // A volume can start above the floor at its foot (ctf_deadcities: 27
+                // units): a body whose centre is no lower than the volume still enters it.
+                if (feet < shape.min.y - std::max(agent.step, agent.half.y) - 2 || feet > shape.max.y + agent.step + 2)
                     continue;
                 const float dx = std::max({shape.min.x - p.x, 0.f, p.x - shape.max.x});
                 const float dz = std::max({shape.min.z - p.z, 0.f, p.z - shape.max.z});

@@ -221,7 +221,9 @@ file is read; generated graphs are cached in the user directory (below).
   edges (never generated or cached, so no generator version change) for each
   visible `CC_LADDER` volume of the bot replica, posed in world space:
   - The foot node is the lowest node whose body centre lies within two cells of
-    the volume's footprint and whose feet are no lower than a step under it; the
+    the volume's footprint and whose feet are no lower than a step or half a body
+    (the larger) under it, so a body standing there still overlaps a volume that
+    starts above the floor (ctf_deadcities: 27 units); the
     top node is the highest such node with its feet no higher than a step above
     it (within two units of height the nearer node wins). A ladder whose rise is
     at most two steps, whose top the graph already reaches from the foot, or whose
