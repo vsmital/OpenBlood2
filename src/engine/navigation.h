@@ -37,7 +37,8 @@ namespace OpenBlood2
         Walk,  // Level, ramp or stair-step travel; usable both ways if both edges exist.
         Drop,  // A one-way fall deeper than the step and no deeper than the agent's drop.
         Jump,  // A rise above the step that the agent's jump clears.
-        Lift   // Runtime only (add_links): a mover the agent rides. Never generated or cached.
+        Lift,  // Runtime only (add_links): a mover the agent rides. Never generated or cached.
+        Ladder // Runtime only (add_links): a ladder volume the agent climbs or descends.
     };
     // A link added after generation (add_links): kind and cost (at least the
     // endpoints' horizontal distance, so route's heuristic stays admissible).
@@ -126,7 +127,7 @@ namespace OpenBlood2
         // Edges listed in `blocked` (indices into edges()) are skipped.
         bool route(std::uint32_t from, std::uint32_t to, std::vector<std::uint32_t>& path,
                    const std::unordered_set<std::uint32_t>* blocked = nullptr) const;
-        // Appends runtime links (Lift only, at most 1024) to a built or loaded graph:
+        // Appends runtime links (Lift or Ladder, at most 1024) to a built or loaded graph:
         // edges are regrouped by source node, so edge indices change, and weak
         // components are recomputed. All or nothing. A graph with added links is
         // not serialized (its cache image is the generated graph).

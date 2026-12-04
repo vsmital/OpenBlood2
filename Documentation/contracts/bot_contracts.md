@@ -215,6 +215,49 @@ file is read; generated graphs are cached in the user directory (below).
     waits for bb_bridge's `door02` to close, then sends one bot through it and
     requires a use. A body standing in a door's swing keeps it from closing, as
     a player does.
+- **Ladders (2026-12-04).** `add_bot_ladders` adds runtime `NavigationLink::Ladder`
+  edges (never generated or cached, so no generator version change) for each
+  visible `CC_LADDER` volume of the bot replica, posed in world space:
+  - The foot node is the lowest node whose body centre lies within two cells of
+    the volume's footprint and whose feet are no lower than a step under it; the
+    top node is the highest such node with its feet no higher than a step above
+    it (within two units of height the nearer node wins). A ladder whose rise is
+    at most two steps, whose top the graph already reaches from the foot, or whose
+    foot/top pair another volume already joined (bb_bloodarena splits some
+    ladders in two) adds nothing. Otherwise it adds an up link, and a down link
+    unless a generated edge already drops from the top to the foot. The cost is
+    the rise at the running ladder speed (400, CMoveMgr `m_fLadderVel`) plus one
+    second, at the running land speed, plus the horizontal distance.
+  - The entry is the middle of the open floor over the volume: the footprint
+    samples (4 units apart, close enough for the body box to overlap the volume)
+    where a body standing at the volume's top can sink 10 units; their centroid
+    when it is open too, else the open sample nearest the top node. bb_dustbowl's
+    shaft is barely wider than the body.
+  - Climbing (`steer_bot_ladder`), by inputs only, follows CMoveMgr: no gravity in
+    the volume, jump climbs, crouch descends while off the ground. Up: walk into
+    the volume toward its middle and hold jump while the body box overlaps it,
+    then walk to the top node once within half a step of its height. Down: walk
+    to the entry (the last 24 units at walking speed), and once held in the volume
+    hold crouch with no sideways input (moving sideways in a shaft meets its rim
+    and the stair rule lifts the body back onto the floor); the crouch test allows
+    one unit of slack, because a body whose feet hover a fraction above the
+    volume's top is still held there. Within a step of the foot node's height,
+    walk to it. The end of a ladder edge is reached only standing.
+  - A walk or drop edge that passes through a ladder volume leaves a body held
+    there without gravity (bb_condemned): off the ground and inside a volume, a bot
+    on any other edge holds crouch, with no sideways input, toward a node more
+    than a step below it, or jump toward one more than a step above. A route
+    planned by a bot held in a volume starts at that ladder's foot node (no node
+    lies within a body height of a body halfway up).
+  - The flight proofs and the 1.5 s progress rule skip ladder edges; after the rise
+    at 200 units a second (half the running ladder speed) plus three seconds the
+    edge is blocked for every bot and the route
+    replanned.
+  - Counters: `bot_ladder_links`, `bot_ladder_climbs` (ladder edges completed, up
+    or down), `bot_ladder_failures`; `bot_ladders()` lists them. `network.bot_ladder`
+    (bb_cabana) and `network.bot_ladder_shaft` (bb_dustbowl), private data, send
+    one bot to the foot of the first ladder whose shortest route up is its ladder
+    link, then to the top and back down, and require a climb and no give-up.
 - **Generation thread.** The graph is generated on a worker thread over copies of
   the primary geometry and the obstacle scene, so a map start never stalls the
   60 Hz tick. Bots stand until the graph arrives. A result for a replaced world is

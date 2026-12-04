@@ -69,7 +69,9 @@ isolated bot failures and no bots outside network games. Lot B2's `NavigationGra
 (engine) is generated per world on a worker thread over copies of the primary
 geometry plus the static solid world models, whose walkable tops are floors too
 (generator 2; never moving doors or sky objects) and rideable self-triggered lifts
-add runtime `Lift` links (only when the top routes back down); usable doors (yaw-only
+add runtime `Lift` links (only when the top routes back down), and visible ladder
+volumes runtime `Ladder` links (climbed with jump, descended with crouch from the
+open floor over them, reached only standing); usable doors (yaw-only
 rotation or a slide of 32+ units, opened by use or touch through their own or a covering
 trigger) are left out of the obstacles and opened with USE when they block a route; bots
 roam it by inputs only. Preserve

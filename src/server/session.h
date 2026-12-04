@@ -45,6 +45,17 @@ namespace OpenBlood2
         std::uint32_t from = 0, to = 0; // Graph nodes beside the bottom and the top.
         bool rests_low = false;         // Waits at the bottom stop (else it is called down).
     };
+    // A ladder volume (CC_LADDER, as the bot replica sees it) joining the node by its
+    // foot to the node by its top. No gravity inside: jump climbs, crouch descends.
+    struct BotLadder
+    {
+        DVector min{}, max{};               // World-space volume bounds.
+        std::uint32_t bottom = 0, top = 0;  // Graph nodes by the foot and by the top.
+        // Where a body standing at the top level drops into the volume: the middle
+        // of the open floor over it (a shaft can be barely wider than the body).
+        DVector entry{};
+        bool open = false; // False when no open floor was found: walk to the middle.
+    };
     struct BotMind;
     // Dedicated simulation owner. The current shared GameSession storage is
     // transitional until the client replica owns all presentation state.
@@ -183,6 +194,10 @@ namespace OpenBlood2
         {
             return bot_lifts_;
         }
+        const std::vector<BotLadder>& bot_ladders() const
+        {
+            return bot_ladders_;
+        }
         // Strongly connected regions of the graph (node lists; diagnostics).
         const std::vector<std::vector<std::uint32_t>>& bot_regions() const
         {
@@ -221,6 +236,8 @@ namespace OpenBlood2
         std::uint64_t bot_friendly_holds = 0; // Ticks a ready shot waited for a teammate in the way.
         // Lifts: links added to the graph, rides that reached the top, rides given up.
         std::uint64_t bot_lift_links = 0, bot_lift_rides = 0, bot_lift_failures = 0;
+        // Ladders: links added (one per direction), climbs and descents completed, given up.
+        std::uint64_t bot_ladder_links = 0, bot_ladder_climbs = 0, bot_ladder_failures = 0;
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
         std::uint64_t bot_doors = 0, bot_door_uses = 0;
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
@@ -388,6 +405,8 @@ namespace OpenBlood2
         std::unordered_map<std::uint32_t, bool> bot_edge_checks_; // Real-movement probe results.
         std::vector<BotLift> bot_lifts_;                          // Rideable lifts of this graph.
         std::unordered_map<std::uint32_t, std::size_t> bot_lift_edges_; // Lift edge index to bot_lifts_.
+        std::vector<BotLadder> bot_ladders_;                          // Climbable ladders of this graph.
+        std::unordered_map<std::uint32_t, std::size_t> bot_ladder_edges_; // Ladder edge index to bot_ladders_.
         std::vector<ObjectId> bot_doors_; // Doors a body opens by use or touch (not lifts), left out of the graph.
         std::vector<std::unique_ptr<Bot>> bots_;
         std::size_t bot_target_ = 0;
@@ -403,6 +422,8 @@ namespace OpenBlood2
         bool probe_bot_edge(const Bot&, std::uint32_t from, const NavigationEdge&);
         void steer_bot(Bot&, MovementInput&);
         void steer_bot_lift(Bot&, std::uint32_t edge, MovementInput&);
+        void steer_bot_ladder(Bot&, std::uint32_t edge, MovementInput&);
+        void add_bot_ladders(std::vector<NavigationLinkSpec>&, std::vector<BotLadder>&) const;
         void think_bot(Bot&, MovementInput&, bool& primary, bool& alternate);
         void sense_bot(Bot&);
         void hear_bot(Bot&, const std::vector<Net::AudioEvent>&);

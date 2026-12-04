@@ -831,3 +831,62 @@ unchanged graph (bb_deathcanyon 102 to 75). A run repeats exactly only when bots
 start on the same tick, which depends on how long the cached graph takes to load on
 the worker thread: bb_bloodarena and bb_brownstar repeated exactly, bb_area15,
 bb_bloodkeep and bb_bodies did not. Those differences are run variation, not props.
+
+### Ladders (2026-12-04)
+
+`add_bot_ladders` turns each visible `CC_LADDER` volume of the bot replica into
+runtime `Ladder` links (bot contract, B2 Ladders): one up link from the lowest
+node by the volume to the highest, and a down link unless the top already drops to
+the foot. Climbing is by inputs only, as CMoveMgr allows a player: jump climbs and
+crouch descends inside the volume, where there is no gravity.
+
+Found while testing, map by map (`network_server_bot_tests ladder <data> <world>
+[index]`):
+
+- **bb_condemned**: a generated drop edge passes through a ladder volume, and the
+  bot hung there for ever (no gravity, and the stuck rule needs a standing body).
+  Off the ground in a volume, a bot on any edge now crouches toward a lower node
+  (straight down) or jumps toward a higher one. A bot that plans while held halfway
+  up starts its route at that ladder's foot, since no node lies within reach.
+- **bb_dustbowl**: the ladder rises through a shaft barely wider than the body.
+  Descending, the bot walked past the opening; it now walks to the middle of the
+  open floor over the volume (`BotLadder::entry`, found by sinking a body 10 units
+  at footprint samples), the last 24 units at walking speed. Once in, it crouches
+  with no sideways input: moving sideways met the rim and the stair rule lifted it
+  back onto the floor. Its feet then hovered 0.4 units above the volume's top while
+  the engine still held it there, so the crouch test allows one unit of slack. The
+  up test allows none: with slack the bot pressed jump while still on the ground and
+  climbed at 8 units a second.
+- The end of a ladder edge counts only standing; arriving within a step of the
+  top node while still in the volume left the bot hanging.
+- bb_condemned's second ladder is reached from its foot node only at a wall corner,
+  where the bot stands touching the volume and does not climb. Requiring a standing
+  spot that overlaps the volume refused good ladders too (bb_rooftop's volumes sit
+  flush in their wall and the engine counts touching as inside), so that check was
+  dropped. The edge is given up instead, now after the rise at 200 units a second
+  plus three seconds (it was 100 plus six, longer than the soak's stall window),
+  and stays blocked for every bot.
+
+Ladder test (one bot, foot, top and back down; retail data): passes on
+`bb_cabana`, `bb_bloodarena`, `bb_bridge`, `bb_condemned`, `bb_rooftop`,
+`bb_dustbowl` and `bb_bodies`. `network.bot_ladder` (bb_cabana) and
+`network.bot_ladder_shaft` (bb_dustbowl) run it under CTest.
+
+| Map | Ladder links | Climbs (up or down) | Given up |
+| --- | ---: | ---: | ---: |
+| `bb_bloodarena` | 12 | 47 | 0 |
+| `bb_bodies` | 1 | 0 | 0 |
+| `bb_bridge` | 8 | 6 | 0 |
+| `bb_cabana` | 2 | 3 | 0 |
+| `bb_condemned` | 4 | 2 | 1 |
+| `bb_dustbowl` | 2 | 1 | 0 |
+| `bb_rooftop` | 3 | 0 | 0 |
+
+All-maps soak (6 bots, 300 s per map): passed, frags 2,268 (2,193 before),
+pickup goals 2,627 (2,487), route failures 4 (6), stalls 1 (2; bb_brownstar, no
+ladder). The first soak run, before the held-in-volume route start and the shorter
+give-up, had 9 stalls, 5 of them on bb_condemned.
+
+The 38 surveyed volumes give 32 links: split volumes share one pair, and some
+tops the graph already reaches. Unverified: whether bots use ladders to reach
+pickups (the survey's missed pickups lie away from them).

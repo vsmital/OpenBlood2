@@ -727,6 +727,88 @@ namespace
         std::cout << "Retail bb_area15 lift ride: boarded, carried up by the original Door and stepped off passed\n";
         return true;
     }
+    // Ladders: one bot, brain and roaming off, is sent to the foot of the first
+    // ladder on `world` whose shortest route up is its ladder link (or ladder
+    // `index` when not negative), then up to the top node and back down, by
+    // inputs only (jump climbs, crouch descends).
+    bool ladder(const char* data, const char* world, int index)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 1;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, std::string("multi/") + world, GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        const auto& graph = session.bot_navigation();
+        std::cout << world << ": " << session.bot_ladders().size() << " ladders, " << session.bot_ladder_links
+                  << " links\n";
+        const BotLadder* chosen = nullptr;
+        std::vector<std::uint32_t> path;
+        for (const auto& l : session.bot_ladders())
+        {
+            const auto& a = graph.nodes()[l.bottom].position;
+            const auto& b = graph.nodes()[l.top].position;
+            const bool up = graph.route(l.bottom, l.top, path) && path.size() == 2;
+            std::cout << "  ladder " << l.min.x << ',' << l.min.y << ',' << l.min.z << " .. " << l.max.x << ','
+                      << l.max.y << ',' << l.max.z << ": foot " << a.x << ',' << a.y << ',' << a.z << " top " << b.x
+                      << ',' << b.y << ',' << b.z << " entry ";
+            if (l.open)
+                std::cout << l.entry.x << ',' << l.entry.y << ',' << l.entry.z;
+            else
+                std::cout << "none";
+            std::cout << (up ? " (direct)" : "") << '\n';
+            if (index < 0 ? up && !chosen : &l - session.bot_ladders().data() == index)
+                chosen = &l;
+        }
+        CHECK(chosen);
+        const auto bot = session.bot_players().front();
+        CHECK(session.set_bot_roaming(bot, false));
+        const auto bottom = graph.nodes()[chosen->bottom].position, top = graph.nodes()[chosen->top].position;
+        const auto travel = [&](DVector goal, unsigned seconds) -> bool
+        {
+            CHECK(session.set_bot_destination(bot, goal));
+            unsigned reissued = 0;
+            for (unsigned i = 0; i < seconds * 4; ++i)
+            {
+                if (!session.bot_routing(bot))
+                {
+                    const auto here = session.bot_body(bot);
+                    if (here && std::hypot(here->position.x - goal.x, here->position.z - goal.z) < 48 &&
+                        std::abs(here->position.y - goal.y) < 24)
+                        break;
+                    CHECK(++reissued <= 4 && session.set_bot_destination(bot, goal));
+                }
+                for (unsigned t = 0; t < 15; ++t)
+                    CHECK(session.tick(error));
+                if (std::getenv("BLOOD2_BOT_TRACE") && i % 2 == 0)
+                    if (const auto body = session.bot_body(bot))
+                        std::cout << "  t " << i / 4.f << " at " << body->position.x << ',' << body->position.y << ','
+                                  << body->position.z << (body->standing ? " standing" : " air") << " climbs "
+                                  << session.bot_ladder_climbs << " given up " << session.bot_ladder_failures << '\n';
+            }
+            const auto body = session.bot_body(bot);
+            CHECK(body && std::hypot(body->position.x - goal.x, body->position.z - goal.z) < 48 &&
+                  std::abs(body->position.y - goal.y) < 24);
+            return true;
+        };
+        CHECK(travel(bottom, 90));
+        const auto before = session.bot_ladder_climbs;
+        CHECK(travel(top, 30));
+        CHECK(session.bot_ladder_climbs == before + 1 && session.bot_ladder_failures == 0);
+        CHECK(travel(bottom, 30));
+        std::cout << world << " ladder: climbs " << session.bot_ladder_climbs << ", given up "
+                  << session.bot_ladder_failures << '\n';
+        CHECK(session.bot_ladder_failures == 0);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail " << world << " ladder: climbed up and came back down by inputs passed\n";
+        return true;
+    }
     // Doors: one bot, brain and roaming off, is sent beside bb_bridge's closed
     // RotatingDoor door02 (across z -888) and then through it. The graph leaves
     // usable doors out of its obstacles, so the route passes the doorway; the bot
@@ -1279,7 +1361,8 @@ namespace
                       << session.bot_item_approaches << " (abandoned " << session.bot_items_abandoned << "), lifts "
                       << session.bot_lift_links << " (rides " << session.bot_lift_rides << ", given up "
                       << session.bot_lift_failures << "), doors " << session.bot_doors << " (uses "
-                      << session.bot_door_uses << "), stuck "
+                      << session.bot_door_uses << "), ladders " << session.bot_ladder_links << " (climbs "
+                      << session.bot_ladder_climbs << ", given up " << session.bot_ladder_failures << "), stuck "
                       << row.stuck << " (longest "
                       << row.longest << " s), " << row.wall << " s wall\n";
             {
@@ -1546,6 +1629,8 @@ int main(int argc, char** argv)
         return door(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "lift")
         return lift(argv[2]) ? 0 : 1;
+    if (argc >= 3 && argc <= 5 && std::string_view(argv[1]) == "ladder") // ladder <data> [world] [index]
+        return ladder(argv[2], argc >= 4 ? argv[3] : "bb_cabana", argc == 5 ? std::atoi(argv[4]) : -1) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "survey") // Diagnostic: movers and volumes per map.
         return survey(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "team") // Diagnostic: the Team match alone.

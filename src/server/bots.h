@@ -96,6 +96,7 @@ namespace OpenBlood2
         float progress = 0; // Best horizontal distance to the steered node.
         std::uint64_t lift_since = 0; // Tick the current lift edge started (0: none).
         bool lift_rode = false;       // That ride reached the top.
+        std::uint64_t ladder_since = 0; // Tick the current ladder edge started (0: none).
         std::uint64_t door_next = 0;  // Earliest tick for the next use at a blocking door.
         unsigned door_uses = 0;       // Uses sent along the current route.
         BotMind mind;
@@ -108,6 +109,7 @@ namespace OpenBlood2
             progress = 0;
             lift_since = 0;
             lift_rode = false;
+            ladder_since = 0;
             door_next = 0;
             door_uses = 0;
         }

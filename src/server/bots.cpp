@@ -1,6 +1,7 @@
 #include "server/bots.h"
 #include "client/network_input.h"
 #include "engine/atomic_file.h"
+#include "engine/container_types.h"
 #include "engine/user_directory.h"
 #include "game/client_replication.h"
 #include "game/game_settings.h"
@@ -120,6 +121,17 @@ namespace OpenBlood2
             }
         return false;
     }
+    namespace
+    {
+        // In a ladder volume as the environment query counts it: the body box overlaps
+        // it, within `slack` units.
+        bool bot_inside_ladder(const BotLadder& ladder, DVector position, DVector half, float slack = 0)
+        {
+            return position.x + half.x > ladder.min.x - slack && position.x - half.x < ladder.max.x + slack &&
+                   position.y + half.y > ladder.min.y - slack && position.y - half.y < ladder.max.y + slack &&
+                   position.z + half.z > ladder.min.z - slack && position.z - half.z < ladder.max.z + slack;
+        }
+    } // namespace
     bool ServerSession::set_bot_destination(std::uint64_t player, DVector goal)
     {
         for (auto& bot : bots_)
@@ -366,6 +378,8 @@ namespace OpenBlood2
     {
         bot_lifts_.clear();
         bot_lift_edges_.clear();
+        bot_ladders_.clear();
+        bot_ladder_edges_.clear();
         bot_doors_.clear();
         auto& graph = bot_navigation_;
         if (graph.empty())
@@ -458,10 +472,13 @@ namespace OpenBlood2
                              std::max(std::hypot(b.x - a.x, b.z - a.z) + 1, seconds * agent.run)});
             lifts.push_back(lift);
         }
+        std::vector<BotLadder> ladders;
+        const auto lift_links = links.size();
+        add_bot_ladders(links, ladders);
         std::string error;
         if (!graph.add_links(links, error))
         {
-            warnings_.push_back("Bot lifts unavailable: " + error);
+            warnings_.push_back("Bot lifts and ladders unavailable: " + error);
             return;
         }
         for (std::size_t i = 0; i < lifts.size(); ++i)
@@ -469,6 +486,112 @@ namespace OpenBlood2
                 bot_lift_edges_[std::uint32_t(edge - graph.edges().data())] = i;
         bot_lifts_ = std::move(lifts);
         bot_lift_links += bot_lifts_.size();
+        // Ladder links join nodes no generated edge joins, so edge() finds them.
+        for (std::size_t i = 0; i < ladders.size(); ++i)
+            for (const auto& [from, to] : {std::pair{ladders[i].bottom, ladders[i].top},
+                                            std::pair{ladders[i].top, ladders[i].bottom}})
+                if (const auto* edge = graph.edge(from, to); edge && edge->kind == NavigationLink::Ladder)
+                    bot_ladder_edges_[std::uint32_t(edge - graph.edges().data())] = i;
+        bot_ladders_ = std::move(ladders);
+        bot_ladder_links += links.size() - lift_links;
+    }
+    void ServerSession::add_bot_ladders(std::vector<NavigationLinkSpec>& links, std::vector<BotLadder>& ladders) const
+    {
+        // Ladders as a client sees them: the bot replica's visible CC_LADDER volumes,
+        // posed in world space. The foot node is the lowest node by the volume (its body
+        // centre within two cells of the footprint, its feet no lower than a step under
+        // the volume), the top node the highest one (feet no higher than a step above
+        // the volume). A ladder adds an up link, and a down link unless the top already
+        // drops to the foot; none where the generated graph already climbs it.
+        const auto& graph = bot_navigation_;
+        const auto& agent = graph.agent();
+        const float spacing = graph.spacing();
+        const auto& nodes = graph.nodes();
+        for (const auto& volume : bot_collision_.world().frame().objects)
+        {
+            if (!volume.environment || !volume.shape || volume.environment->code != CC_LADDER ||
+                volume.environment->hidden)
+                continue;
+            const auto& shape = *volume.shape;
+            BotLadder ladder{shape.min, shape.max};
+            std::uint32_t bottom = UINT32_MAX, top = UINT32_MAX;
+            float bottom_y = std::numeric_limits<float>::max(), top_y = std::numeric_limits<float>::lowest();
+            float bottom_d = 0, top_d = 0;
+            for (std::uint32_t i = 0; i < nodes.size(); ++i)
+            {
+                const auto& p = nodes[i].position;
+                const float feet = p.y - agent.half.y;
+                if (feet < shape.min.y - agent.step - 2 || feet > shape.max.y + agent.step + 2)
+                    continue;
+                const float dx = std::max({shape.min.x - p.x, 0.f, p.x - shape.max.x});
+                const float dz = std::max({shape.min.z - p.z, 0.f, p.z - shape.max.z});
+                const float d = std::hypot(dx, dz);
+                if (d > spacing * 2)
+                    continue;
+                // Within two units of height, the nearer node wins.
+                if (p.y < bottom_y - 2 || (p.y <= bottom_y + 2 && d < bottom_d))
+                {
+                    bottom = i;
+                    bottom_y = p.y;
+                    bottom_d = d;
+                }
+                if (p.y > top_y + 2 || (p.y >= top_y - 2 && d < top_d))
+                {
+                    top = i;
+                    top_y = p.y;
+                    top_d = d;
+                }
+            }
+            // Two volumes of one ladder (bb_bloodarena splits some) give one link pair.
+            if (bottom == UINT32_MAX || top == UINT32_MAX || top_y - bottom_y <= agent.step * 2 ||
+                graph.edge(bottom, top) ||
+                std::any_of(ladders.begin(), ladders.end(),
+                            [&](const BotLadder& l) { return l.bottom == bottom && l.top == top; }))
+                continue;
+            // Running climb speed 400 (CMoveMgr m_fLadderVel), plus a second to get on and off.
+            const auto& a = nodes[bottom].position;
+            const auto& b = nodes[top].position;
+            const float across = std::hypot(b.x - a.x, b.z - a.z);
+            const float cost = std::max(across + 1, ((top_y - bottom_y) / 400 + 1) * agent.run + across);
+            ladder.bottom = bottom;
+            ladder.top = top;
+            // The open floor over the volume: footprint samples (4 units apart, the
+            // body centre close enough for its box to overlap the volume) where a body
+            // standing at the top level can sink 10 units. Their centroid when it is
+            // open too, else the open sample nearest the top node.
+            {
+                const float high = shape.max.y + agent.half.y + 2;
+                const auto open = [&](float x, float z)
+                {
+                    ClientCollisionHit hit;
+                    const ClientObjectId none{bot_collision_.world().frame().world, {}};
+                    return bot_collision_.world().sweep(none, {x, high, z}, {x, high - 10, z}, agent.half, hit,
+                                                        ObjectId{}, .01, StartOverlap::Leave) == CollisionQuery::Miss;
+                };
+                DVector sum{};
+                float count = 0, nearest = std::numeric_limits<float>::max();
+                for (float x = shape.min.x - agent.half.x + 1; x < shape.max.x + agent.half.x; x += 4)
+                    for (float z = shape.min.z - agent.half.z + 1; z < shape.max.z + agent.half.z; z += 4)
+                        if (open(x, z))
+                        {
+                            sum.x += x;
+                            sum.z += z;
+                            ++count;
+                            if (const float d = std::hypot(x - b.x, z - b.z); d < nearest)
+                            {
+                                nearest = d;
+                                ladder.entry = {x, high, z};
+                            }
+                        }
+                ladder.open = count > 0;
+                if (ladder.open && open(sum.x / count, sum.z / count))
+                    ladder.entry = {sum.x / count, high, sum.z / count};
+            }
+            links.push_back({bottom, top, NavigationLink::Ladder, cost});
+            if (!graph.edge(top, bottom))
+                links.push_back({top, bottom, NavigationLink::Ladder, cost});
+            ladders.push_back(ladder);
+        }
     }
     bool ServerSession::refresh_bot_navigation()
     {
@@ -714,6 +837,12 @@ namespace OpenBlood2
         // walls; at most eight candidates; none reachable keeps the nearest.
         const auto& graph = bot_navigation_;
         const auto& body = bot.movement.movement().body;
+        // Held in a ladder volume (no node within a body height of a body halfway
+        // up): the ladder's foot, which crouching reaches straight down.
+        if (!body.standing)
+            for (const auto& ladder : bot_ladders_)
+                if (bot_inside_ladder(ladder, body.position, body.dimensions, 1))
+                    return ladder.bottom;
         std::vector<std::uint32_t> candidates;
         graph.near(body.position, candidates);
         const auto& setup = bot.movement.setup();
@@ -745,7 +874,8 @@ namespace OpenBlood2
             for (std::size_t i = 1; i < path.size() && proven; ++i)
             {
                 const auto* edge = bot_navigation_.edge(path[i - 1], path[i]);
-                if (!edge || edge->kind == NavigationLink::Walk || edge->kind == NavigationLink::Lift)
+                if (!edge || edge->kind == NavigationLink::Walk || edge->kind == NavigationLink::Lift ||
+                    edge->kind == NavigationLink::Ladder)
                     continue;
                 const auto index = std::uint32_t(edge - bot_navigation_.edges().data());
                 auto checked = bot_edge_checks_.find(index);
@@ -922,6 +1052,16 @@ namespace OpenBlood2
             if (std::hypot(p.x - body.position.x, p.z - body.position.z) > reach ||
                 std::abs(p.y - body.position.y) > agent.step + 2)
                 break;
+            // The end of a ladder edge is reached standing: a body still held in the
+            // volume (no gravity there) has not stepped off yet.
+            if (bot.next)
+                if (const auto* done = graph.edge(bot.route[bot.next - 1], bot.route[bot.next]);
+                    done && done->kind == NavigationLink::Ladder)
+                {
+                    if (!body.standing)
+                        break;
+                    ++bot_ladder_climbs;
+                }
             ++bot.next;
             bot.progress = std::numeric_limits<float>::max();
             bot.progress_ticks = 0;
@@ -942,6 +1082,12 @@ namespace OpenBlood2
             return;
         }
         bot.lift_since = 0;
+        if (steered && steered->kind == NavigationLink::Ladder)
+        {
+            steer_bot_ladder(bot, std::uint32_t(steered - graph.edges().data()), input);
+            return;
+        }
+        bot.ladder_since = 0;
         // A usable door across the way (routes pass doorways): after a third of a
         // second without progress, if the eye ray toward the node meets one within
         // the original 82-unit USE reach, send USE aimed along it, as a player
@@ -1010,6 +1156,25 @@ namespace OpenBlood2
             input.forward = true;
             input.run = true;
         }
+        // Held in a ladder volume off a ladder edge (a drop or walk edge passing
+        // through one: no gravity there): descend with crouch or climb with jump
+        // toward the node's height, as a player would.
+        if (!body.standing)
+            for (const auto& ladder : bot_ladders_)
+                if (bot_inside_ladder(ladder, body.position, body.dimensions, 1))
+                {
+                    if (target.y < body.position.y - agent.step)
+                    {
+                        // Straight down: moving sideways in a shaft meets its rim,
+                        // and the stair rule lifts the body back onto the floor.
+                        input.crouch = true;
+                        input.forward = input.backward = input.left = input.right = false;
+                        input.mouse_forward = input.mouse_strafe = 0;
+                    }
+                    else if (target.y > body.position.y + agent.step)
+                        input.jump = true;
+                    break;
+                }
         // A jump edge starts at the previous node: jump while grounded at its height.
         if (steered && steered->kind == NavigationLink::Jump && body.standing &&
             body.position.y >= nodes[bot.route[bot.next - 1]].position.y - agent.step - 2)
@@ -1120,6 +1285,95 @@ namespace OpenBlood2
             head(graph.nodes()[lift.from].position,
                  std::hypot(graph.nodes()[lift.from].position.x - body.position.x,
                             graph.nodes()[lift.from].position.z - body.position.z) > 8);
+    }
+    void ServerSession::steer_bot_ladder(Bot& bot, std::uint32_t edge, MovementInput& input)
+    {
+        // A ladder edge by inputs only (CMoveMgr: no gravity in the volume, jump
+        // climbs, crouch descends when not on the ground). Up: walk into the volume
+        // toward its middle, hold jump until the body stands within half a step of the
+        // top node's height, then walk to the top node, still holding jump while in
+        // the volume, so it steps onto the ledge. Down: walk into the volume from the
+        // top and hold crouch while off the ground until the body is within a step of
+        // the foot node's height, then walk to it. The generic progress rule cannot
+        // follow a climb; the edge is given up after its rise at 200 units a second
+        // (half the running ladder speed) plus three seconds instead.
+        const auto& graph = bot_navigation_;
+        const auto& agent = graph.agent();
+        const auto& body = bot.movement.movement().body;
+        if (!bot.ladder_since)
+            bot.ladder_since = ticks_;
+        const auto found = bot_ladder_edges_.find(edge);
+        const auto* ladder = found == bot_ladder_edges_.end() ? nullptr : &bot_ladders_[found->second];
+        const auto& goal = graph.nodes()[graph.edges()[edge].to].position;
+        const float rise = ladder ? std::abs(graph.nodes()[ladder->top].position.y -
+                                             graph.nodes()[ladder->bottom].position.y)
+                                  : 0;
+        if (!ladder || ticks_ - bot.ladder_since > std::uint64_t((rise / 200 + 3) * 60))
+        {
+            ++bot_ladder_failures;
+            if (bot_blocked_edges_.insert(edge).second)
+                ++bot_blocked_edges;
+            const auto target = bot.goal;
+            const auto replans = bot.replans + 1;
+            ++bot_replans;
+            bot.clear_route();
+            if (replans > 3 || !plan_bot_route(bot, target))
+            {
+                ++bot_route_failures;
+                return;
+            }
+            bot.replans = replans;
+            return;
+        }
+        const auto head = [&](DVector target)
+        {
+            const float dx = target.x - body.position.x, dz = target.z - body.position.z;
+            const float length = std::hypot(dx, dz);
+            if (bot.mind.aiming || bot.intent.aim)
+            {
+                if (length > .001f)
+                    drive_bot(bot, {dx / length, 0, dz / length}, input);
+                return;
+            }
+            if (length > .001f)
+                bot.yaw = std::atan2(dx, dz);
+            bot.pitch = 0;
+            input.forward = input.run = length > .001f;
+        };
+        const bool inside = bot_inside_ladder(*ladder, body.position, body.dimensions);
+        const DVector middle{(ladder->min.x + ladder->max.x) * .5f, body.position.y,
+                             (ladder->min.z + ladder->max.z) * .5f};
+        if (graph.edges()[edge].to == ladder->top)
+        {
+            const bool high = body.position.y >= goal.y - agent.step * .5f;
+            head(high ? goal : middle);
+            input.jump = inside;
+            return;
+        }
+        if (body.position.y <= goal.y + agent.step)
+        {
+            head(goal);
+            return;
+        }
+        // Still on the top floor: to the open floor over the volume, walking the
+        // last 24 units so the body settles over a shaft barely wider than itself.
+        if (body.standing && ladder->open && !inside)
+        {
+            head(ladder->entry);
+            if (std::hypot(ladder->entry.x - body.position.x, ladder->entry.z - body.position.z) < 24)
+                input.run = false;
+            return;
+        }
+        // Held in the volume (with a unit of slack: a body whose feet hover a fraction
+        // above its top, as in bb_dustbowl's shaft, is held there without gravity):
+        // straight down with crouch. Moving sideways in a shaft meets its rim, and
+        // the stair rule lifts the body back onto the floor.
+        if (!body.standing && bot_inside_ladder(*ladder, body.position, body.dimensions, 1))
+        {
+            input.crouch = true;
+            return;
+        }
+        head(middle);
     }
     bool ServerSession::join_bot(Bot& bot, std::string& error)
     {
