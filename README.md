@@ -1,16 +1,72 @@
-# OpenBlood2
+# OpenBlood2 — multiplayer bots fork
 
-Rebuild **Blood II: The Chosen** using its original game code and a portable
-C++20 engine with SDL3/SDL_GPU.
+**Blood II: The Chosen** rebuilt on its original game code and a portable C++20
+engine (SDL3/SDL_GPU). This is a fork of
+[demonixis/OpenBlood2](https://github.com/demonixis/OpenBlood2) that adds
+**server-side bots** to network multiplayer. Everything else follows upstream.
 
-[Roadmap](Documentation/roadmap.md) · [Documentation](Documentation/readme.md) ·
-[Tests](Documentation/testing.md)
+[Downloads](https://github.com/vsmital/OpenBlood2/releases) ·
+[Setup and controls](Documentation/getting_started.md) ·
+[Bot design](Documentation/contracts/bot_contracts.md) ·
+[Documentation](Documentation/readme.md) · [Roadmap](Documentation/roadmap.md)
 
-## Build and run
+## What this fork adds
+
+- **Bots for Bloodbath, Team and CTF.** Bots fill a hosted or dedicated match
+  and play by the same rules as people. They join like a network client and send
+  only movement, commands and weapon input.
+- **No per-map data.** Each map gets a navigation graph, generated on first use
+  and cached. Its jumps and drops are proven by real player movement. Bots use
+  stairs, lifts, ladders and doors.
+- **Fair senses.** Bots see enemies only along a clear line of sight and hear the
+  sounds a player would. Five skill levels change reaction time, aim, turn rate
+  and hearing.
+- **Combat.**
+  - Bots choose weapons by distance and ammunition, and lead projectiles.
+  - They use the original alternate fire of eight weapons, such as M16 grenades,
+    double-barrel shotgun and Life Leech push.
+  - In team games they hold fire when a teammate is in the way.
+- **CTF.** Bots take, carry and capture the enemy flag, return their own, and
+  about a third of each team defends.
+- **Controls.**
+  - **Host page:** `Bots` (0–15) and `Bot skill` rows.
+  - **Pause menu:** `Add bot` and `Remove bot`.
+  - **Command line:** `--bots N` and `--bot-skill 1..5`, for the game and
+    `blood2-server`.
+  - A joining player takes a bot's slot, and the bot returns when a slot is free.
+
+## Play
+
+1. Download the archive for your system from
+   [Releases](https://github.com/vsmital/OpenBlood2/releases):
+   - **Desktop game:** `OpenBlood2-<version>-windows-x64.zip`, `…-linux-x64.tar.gz`
+     or `…-macos-arm64.tar.gz`.
+   - **Dedicated server:** `OpenBlood2-server-…`.
+   - **Android / Meta Quest:** `…-android-arm64.apk` / `…-quest-arm64.apk`.
+2. Extract it anywhere and run `blood2` (`blood2.exe` on Windows). On macOS,
+   clear the download quarantine first: `xattr -d com.apple.quarantine blood2`.
+3. The setup screen asks for your Blood II folder. It accepts a retail
+   installation (GOG/Steam/CD), or downloads the free 1998 demo for you.
+4. For a bot match, open **BLOODBATH** > **Host**, set `Bots` and `Bot skill`,
+   pick a map and mode, and choose **Start game**.
+
+From the command line:
+
+```sh
+blood2 --data-dir "/path/to/Blood II" --host multi/bb_crypt --bots 5 --bot-skill 3
+blood2-server --data-dir "/path/to/Blood II" --world multi/ctf_cabana --mode ctf --bots 8
+```
+
+Releases are pre-releases tagged `v<upstream version>-bots.<n>`. Each release lists
+its changes; full multiplayer qualification is still in progress upstream. See
+[setup and controls](Documentation/getting_started.md) for hosting, joining,
+ports, Team/CTF rules and controls.
+
+## Build
 
 Install CMake 3.28+, Ninja, Git, a C++20 compiler and the SDL platform
-development packages (on Linux also OpenSSL development files). On Windows, use
-an x64 Visual Studio developer shell. The first configure downloads pinned
+development packages; on Linux, also the OpenSSL development files. On Windows,
+use an x64 Visual Studio developer shell. The first configure downloads pinned
 dependencies.
 
 ```sh
@@ -19,31 +75,28 @@ cmake --build --preset dev --parallel
 ./build/dev/blood2
 ```
 
-The first launch opens the setup screen: choose your Blood II folder, or download
-and install the free 1998 demo. Options > SETUP returns to it (edition, folders,
-data mods). To skip it:
+The presets are:
+- `release`: optimized, without the inspector.
+- `debug`: for debugging.
+- `server`: the dedicated server only.
 
-```sh
-./build/dev/blood2 --data-dir "/path/to/Blood II"
-./build/dev/blood2 --demo --data-dir "/path/to/Blood2 Demo"
-```
-
-Normal launch shows the original title screen and menu; Esc pauses. Add `--view-world` for direct
-entry. Single Player saves and loads the original slots; F5 quicksaves, F6
-quickloads. Use `release` for an optimized build without the
-inspector, `debug` for debugging. See [setup and controls](Documentation/getting_started.md).
+The bot tests need your retail data (`BLOOD2_TEST_DATA_DIR`); see
+[testing](Documentation/testing.md). Pushing a `v<version>-bots.<n>` tag builds
+every platform and publishes the release ([CI builds](Documentation/ci_builds.md)).
 
 ## Contributing and license
 
 Read [AGENTS.md](AGENTS.md) and [contributing](Documentation/contributing.md).
-Reuse original rules, record adaptations, test behavior and keep commercial
-assets external. AI-assisted changes require the same review and verification.
+Reuse original rules, record adaptations, test behaviour and keep commercial assets
+external. Changes that work for the whole game are offered back upstream.
+AI-assisted changes require the same review and verification.
+
 Original contributions use the [Apache License 2.0](LICENSE) (see
 [NOTICE](NOTICE)); imported material keeps its own notices. See
 [provenance](Documentation/implementation/provenance.md).
 
 OpenBlood2 is an independent, unofficial project and is not affiliated with or
-endorsed by the rights holders of *Blood II: The Chosen*. No commercial game
-assets are included; playing the full game requires your own legal copy, and
-third-party distributions ("repacks") bundling commercial assets are not
-authorized, endorsed or supported.
+endorsed by the rights holders of *Blood II: The Chosen*. No commercial game assets
+are included; playing the full game requires your own legal copy, and third-party
+distributions ("repacks") bundling commercial assets are not authorized, endorsed
+or supported.

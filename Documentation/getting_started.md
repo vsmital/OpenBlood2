@@ -114,6 +114,17 @@ and `--use-team-size` accept `on|off` and default off. The first suppresses enem
 kill points; suicide/friendly-kill penalties still apply. The second multiplies
 capture points by opposing membership, with a minimum of one.
 
+Bots fill any of the three modes:
+- **Host page:** `Bots` (0–15) and `Bot skill` (Easy to Expert).
+- **Host pause menu:** `Add bot` and `Remove bot`.
+- **Command line:** `--bots N` and `--bot-skill 1..5`, on the graphical host or
+  the dedicated server.
+
+A joining player takes a bot's slot when the server is full, and the bot returns
+when a slot frees. The first match on a map generates its navigation graph in the
+background (cached in the user directory), so bots may stand still for a few
+seconds. See the [bot contracts](contracts/bot_contracts.md).
+
 `--end` accepts `frags`, `time`, `either` or `never`. Defaults are 25 frags with
 `frags` selected, plus 15 minutes for a host or 10 for the dedicated when a timed
 rule is selected. Team and CTF use team totals, including departed members' points.

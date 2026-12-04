@@ -67,12 +67,12 @@ the staged Windows executables without the developer tool directories on `PATH`.
 
 ## Releases
 
-Pushing a tag `vx.y.z` that matches `project(VERSION)` (see [packaging](packaging.md))
-runs every job, then the `release` job creates the GitHub release `vx.y.z` with
-generated notes and attaches the three desktop client archives, three server
+Pushing a tag `vx.y.z` that matches `project(VERSION)`, or `vx.y.z-<suffix>` for a
+fork build such as `v0.7.0-bots.1` (see [packaging](packaging.md)), runs every job.
+The `release` job then creates the GitHub release for that tag with generated notes and attaches the three desktop client archives, three server
 foundation archives and the two APKs. A
 mismatched tag fails packaging, and any failed job prevents the release. `0.x`
-versions are published as pre-releases. If a release for the tag already exists
+versions and suffixed tags are published as pre-releases. If a release for the tag already exists
 (created by hand on GitHub), the job only uploads the builds to it. Only this job
 has write permission. The tag must reach the `github` remote: a tag pushed only to
 GitLab starts nothing, and a release created on GitHub for a tag whose commit CI
