@@ -890,3 +890,28 @@ give-up, had 9 stalls, 5 of them on bb_condemned.
 The 38 surveyed volumes give 32 links: split volumes share one pair, and some
 tops the graph already reaches. Unverified: whether bots use ladders to reach
 pickups (the survey's missed pickups lie away from them).
+
+### bb_brownstar's lift stall (2026-12-04, not merged)
+
+The one stall left in the ladder soak sits at bb_brownstar's `lift1` (128 × 128,
+rising 640 units, touch-started), reproducible at 6, 8 and 10 bots:
+
+- A bot that boards at a corner stands still waiting for the ride; one not touching
+  the lift's trigger never starts it. A bot standing on the corner with its centre
+  just past the footprint is also not counted as riding.
+- The graph was generated with the lift resting over its 16-unit pit, so walk edges
+  cross its top as if it were floor. With the lift up, bots following them drop into
+  the pit and keep chasing nodes on its rim they cannot reach.
+
+Tried, then dropped: boarding at the centre, counting a corner as riding and stepping
+out of the shaft got the lift ridden; leaving riding lifts out of the generation
+obstacles and blocking edges into their shaft cleared bb_brownstar (0 stalls at 6, 8
+and 10 bots); blocking edges across the lift with the generation unchanged did not
+(1–3 stalls). Every variant jammed bb_cabana's column lift (256 units tall, rising 496)
+at 6 bots, which the committed code runs clean at 6 and 10: the lift stops halfway down
+on a bot below it.
+
+The Door port never pushes or crushes a body under a descending mover; it retries
+each update (door contract, crushing pending). Any body in a lift shaft, human or bot,
+freezes the lift until it leaves. That engine gap, not bot steering, is the fix to make
+first; the committed code keeps its single bb_brownstar stall, within the soak limit.
