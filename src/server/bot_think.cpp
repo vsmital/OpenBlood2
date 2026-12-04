@@ -3,8 +3,10 @@
 #include "server/bots.h"
 #include "server/session.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 // Lot B3: the Bloodbath brain. It reads only client-visible values (roster,
 // private stats and loadout, the bot replica of the 20 Hz snapshot) and its own
@@ -28,7 +30,191 @@ namespace OpenBlood2
         {
             return float(random() % 20001) / 10000.f - 1;
         }
+        bool contains(std::string_view text, std::string_view part)
+        {
+            return std::search(text.begin(), text.end(), part.begin(), part.end(), [](char a, char b)
+                               { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }) !=
+                   text.end();
+        }
+        // Original FlagObjects models: TeamID 1 is the blue flag, 2 the red one; both
+        // stands share flagbase.abc and differ by skin.
+        DBYTE flag_team(const ClientObject& object)
+        {
+            if (!(object.flags & FLAG_VISIBLE))
+                return 0;
+            return contains(object.filename, "flagblue") ? 1 : contains(object.filename, "flagred") ? 2 : 0;
+        }
+        DBYTE stand_team(const ClientObject& object)
+        {
+            if (!(object.flags & FLAG_VISIBLE) || !contains(object.filename, "flagbase"))
+                return 0;
+            return contains(object.skin, "flagbaseblue") ? 1 : contains(object.skin, "flagbasered") ? 2 : 0;
+        }
     } // namespace
+
+    void ServerSession::prepare_bot_bases()
+    {
+        // Stands are static: found once per graph in the replica (retried each
+        // second until both appear), with the nodes of the stand's own region
+        // around it that a guard walks between.
+        if (bot_bases_ready_ || bot_navigation_.empty() || bot_region_.size() != bot_navigation_.nodes().size() ||
+            ticks_ < bot_bases_retry_)
+            return;
+        bot_bases_retry_ = ticks_ + 60;
+        const auto& graph = bot_navigation_;
+        for (const auto& object : bot_world_.frame().objects)
+        {
+            const auto team = stand_team(object);
+            if (!team || bot_bases_[team - 1].stand)
+                continue;
+            auto& base = bot_bases_[team - 1];
+            auto lifted = object.pose.position;
+            lifted.y += graph.agent().half.y;
+            base.node = graph.nearest(lifted);
+            if (base.node == UINT32_MAX)
+                base.node = graph.nearest(object.pose.position);
+            if (base.node == UINT32_MAX)
+                continue;
+            base.stand = object.id;
+            base.at = object.pose.position;
+            for (std::uint32_t i = 0; i < graph.nodes().size(); ++i)
+            {
+                const auto& p = graph.nodes()[i].position;
+                if (bot_region_[i] == bot_region_[base.node] && flat(p, base.at) <= 450 &&
+                    std::abs(p.y - lifted.y) <= 160)
+                    base.guard.push_back(i);
+            }
+        }
+        // Each team's flag, by identity: the stand spawns it beside itself and the
+        // original never recreates it, but scenery can reuse the flag models
+        // (ctf_jam). The one carried by somebody, else the nearest within 128 units.
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& base = bot_bases_[i];
+            if (!base.stand || base.flag)
+                continue;
+            float best = 128;
+            for (const auto& object : bot_world_.frame().objects)
+            {
+                if (flag_team(object) != i + 1)
+                    continue;
+                if (object.attached)
+                {
+                    base.flag = object.id;
+                    break;
+                }
+                const float d = std::hypot(flat(object.pose.position, base.at), object.pose.position.y - base.at.y);
+                if (d < best)
+                {
+                    best = d;
+                    base.flag = object.id;
+                }
+            }
+        }
+        bot_bases_ready_ = bot_bases_[0].flag && bot_bases_[1].flag;
+    }
+
+    ObjectId ServerSession::bot_flag_carrier(DBYTE team) const
+    {
+        const auto* flag = bot_bases_ready_ && (team == 1 || team == 2) ? bot_world_.get(bot_bases_[team - 1].flag)
+                                                                         : nullptr;
+        return flag && flag->attached ? flag->parent : ObjectId{};
+    }
+
+    BotObjective ServerSession::choose_bot_objective(Bot& bot, DVector& at, DBYTE& base)
+    {
+        // What a client knows: the stands (static), each flag's status (on its
+        // stand, carried, dropped: object membership and attachment, which every
+        // client's replica holds) and where a flag away from its stand is only
+        // once the bot has seen it (or its carrier) itself.
+        if (mode_ != GAMETYPE_CTF)
+            return BotObjective::None;
+        prepare_bot_bases();
+        auto& mind = bot.mind;
+        if (!bot_bases_ready_ || ticks_ < mind.objective_hold || !mind.stats)
+            return BotObjective::None;
+        const auto self = bot.movement.setup().owner.object;
+        const auto& body = bot.movement.movement().body;
+        DBYTE team = 0;
+        unsigned rank = 0; // Admission order among the team.
+        for (const auto& player : mind.roster)
+            if (player.object == self)
+                team = player.team;
+        for (const auto& player : mind.roster)
+        {
+            if (player.object == self)
+                break;
+            rank += team && player.team == team;
+        }
+        if (team != 1 && team != 2)
+            return BotObjective::None;
+        const std::array<const ClientObject*, 2> flags{bot_world_.get(bot_bases_[0].flag),
+                                                       bot_world_.get(bot_bases_[1].flag)};
+        const auto home = [&](int i)
+        {
+            const auto* flag = flags[i];
+            return flag && !flag->attached && flat(flag->pose.position, bot_bases_[i].at) <= 96 &&
+                   std::abs(flag->pose.position.y - bot_bases_[i].at.y) <= 128;
+        };
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto* flag = flags[i];
+            if (!flag || home(i))
+                continue;
+            DVector point;
+            if (flag->attached && flag->parent == self)
+                point = body.position;
+            else if (!(flag->attached ? bot_sees(bot, flag->parent, point) : bot_sees(bot, flag->id, point)))
+                continue;
+            mind.flag_seen[i] = point;
+            mind.flag_seen_tick[i] = ticks_;
+        }
+        const auto known = [&](int i)
+        { return mind.flag_seen_tick[i] && ticks_ <= mind.flag_seen_tick[i] + 900; };
+        const int own = team - 1, enemy = 2 - team;
+        const bool own_dropped = flags[own] && !flags[own]->attached && !home(own);
+        const bool carrying = flags[enemy] && flags[enemy]->attached && flags[enemy]->parent == self;
+        if (own_dropped && known(own) && (carrying || flat(body.position, mind.flag_seen[own]) < 3000))
+        {
+            at = mind.flag_seen[own];
+            return BotObjective::Return; // Touching the own dropped flag sends it home.
+        }
+        if (carrying)
+        {
+            // A capture needs the own flag on its stand: wait around it otherwise.
+            at = bot_bases_[own].at;
+            base = DBYTE(team);
+            return !flags[own] || home(own) ? BotObjective::Capture : BotObjective::Guard;
+        }
+        if (mind.stats->health < .35f * std::max(1.f, mind.stats->max_health))
+            return BotObjective::None; // Health first (the item goals).
+        const bool own_carried = flags[own] && flags[own]->attached;
+        if (rank % 3 == 1)
+        {
+            // Defender: around the own stand, or around the enemy stand the
+            // enemy carrying the own flag must reach.
+            base = DBYTE(own_carried ? 3 - team : team);
+            at = bot_bases_[base - 1].at;
+            return BotObjective::Guard;
+        }
+        if (!flags[enemy])
+            return BotObjective::None;
+        if (home(enemy))
+        {
+            at = flags[enemy]->pose.position;
+            return BotObjective::Grab;
+        }
+        if (!flags[enemy]->attached && known(enemy))
+        {
+            at = mind.flag_seen[enemy];
+            return BotObjective::Grab;
+        }
+        // Dropped out of sight (it returns to its stand), or carried by a teammate
+        // (who brings it to the own stand): wait there.
+        base = DBYTE(flags[enemy]->attached ? team : 3 - team);
+        at = bot_bases_[base - 1].at;
+        return BotObjective::Guard;
+    }
 
     bool ServerSession::bot_sees(const Bot& bot, ObjectId target, DVector& point) const
     {
@@ -100,6 +286,8 @@ namespace OpenBlood2
         for (const auto& player : mind.roster)
             if (player.object == self)
                 team = player.team;
+        // CTF: the enemy carrying the own flag is the first target in view.
+        const auto carrier = mode_ == GAMETYPE_CTF && team ? bot_flag_carrier(team) : ObjectId{};
         ObjectId best;
         DVector best_point{};
         float best_score = std::numeric_limits<float>::max();
@@ -117,7 +305,7 @@ namespace OpenBlood2
             const float bearing = std::atan2(point.x - body.position.x, point.z - body.position.z);
             if (player.object != mind.target && std::abs(bot_angle(bearing, bot.yaw)) > 1.4f)
                 continue;
-            const float score = distance * (player.object == mind.target ? .6f : 1.f);
+            const float score = distance * (player.object == mind.target ? .6f : 1.f) * (player.object == carrier ? .3f : 1.f);
             if (score < best_score)
             {
                 best_score = score;
@@ -338,7 +526,18 @@ namespace OpenBlood2
                 }
             }
             const float far = weapon ? weapon->far : 1000;
-            if (mind.visible)
+            // CTF goals (lot B6). Attackers, the carrier and a bot returning its own
+            // flag close by keep their route while fighting; flag goals outrank chases.
+            DVector objective_at{};
+            DBYTE objective_base = 0;
+            const auto objective = choose_bot_objective(bot, objective_at, objective_base);
+            if (objective == BotObjective::None)
+                mind.objective = BotObjective::None;
+            const bool running = objective == BotObjective::Capture || objective == BotObjective::Grab ||
+                                 (objective == BotObjective::Return && flat(body.position, objective_at) < 800);
+            const bool urgent = objective == BotObjective::Grab || objective == BotObjective::Capture ||
+                                objective == BotObjective::Return;
+            if (mind.visible && !running)
             {
                 mind.item = {};
                 mind.approach_until = 0;
@@ -355,7 +554,7 @@ namespace OpenBlood2
                 else if (distance <= far * .9f)
                     bot.clear_route();
             }
-            else if (mind.target)
+            else if (mind.target && !urgent)
             {
                 // Chase the last place the enemy was seen.
                 if (!mind.chasing || (bot.next >= bot.route.size() && flat(body.position, mind.seen) > 48))
@@ -385,6 +584,82 @@ namespace OpenBlood2
                 {
                     mind.target = {}; // Arrived and nobody here.
                     mind.chasing = false;
+                }
+            }
+            else if (objective != BotObjective::None)
+            {
+                mind.item = {};
+                const bool changed = objective != mind.objective || objective_base != mind.objective_base ||
+                                     flat(objective_at, mind.objective_at) > 96;
+                if (changed)
+                {
+                    mind.approach_until = 0;
+                    if (objective != BotObjective::Guard)
+                        ++bot_flag_goals;
+                }
+                mind.objective = objective;
+                mind.objective_at = objective_at;
+                mind.objective_base = objective_base;
+                const float d = flat(body.position, objective_at);
+                // Direct approach only on about the same level (stands can sit right
+                // above one another: ctf_deadcities).
+                const bool level = std::abs(objective_at.y - body.position.y) < 96;
+                if (objective == BotObjective::Guard)
+                {
+                    // Walk between random nodes around the stand (its own node when
+                    // none), so a guard keeps looking around instead of standing.
+                    const auto& base = bot_bases_[objective_base - 1];
+                    if (changed)
+                        bot.clear_route();
+                    if (bot.next >= bot.route.size())
+                    {
+                        const auto goal = base.guard.empty() ? base.node : base.guard[bot.random() % base.guard.size()];
+                        if (plan_bot_route(bot, goal))
+                        {
+                            mind.goal = bot_navigation_.nodes()[goal].position;
+                            ++bot_guard_walks;
+                        }
+                        else if (d > 450 || !level)
+                        {
+                            mind.objective = BotObjective::None; // Not reachable from here: goals off 5 s.
+                            mind.objective_hold = ticks_ + 300;
+                        }
+                    }
+                }
+                else
+                {
+                    // Along the graph to the node nearest the flag or stand, then the
+                    // rest directly (a stand can sit off the nodes), planning again
+                    // whenever two seconds of direct approach did not touch it.
+                    bool plan = changed;
+                    if (!changed && bot.next >= bot.route.size() && d > 24)
+                    {
+                        if (!mind.approach_until && d < 200 && level)
+                        {
+                            mind.approach_until = ticks_ + 120;
+                            mind.goal = objective_at;
+                        }
+                        else if (ticks_ >= mind.approach_until)
+                            plan = true;
+                    }
+                    if (plan)
+                    {
+                        mind.approach_until = 0;
+                        const auto node = item_node(objective_at);
+                        bot.clear_route();
+                        if (node != UINT32_MAX && plan_bot_route(bot, node))
+                            mind.goal = objective_at;
+                        else if (d < 200 && level)
+                        {
+                            mind.approach_until = ticks_ + 120;
+                            mind.goal = objective_at;
+                        }
+                        else
+                        {
+                            mind.objective = BotObjective::None;
+                            mind.objective_hold = ticks_ + 300;
+                        }
+                    }
                 }
             }
             else if (!mind.item && mind.stats && !bot_navigation_.empty())
@@ -535,7 +810,9 @@ namespace OpenBlood2
         }
 
         // In the weapon's band the fight moves directly: strafe, keep the range.
-        if (mind.visible && bot.next >= bot.route.size())
+        if (mind.visible && bot.next >= bot.route.size() && mind.objective != BotObjective::Capture &&
+            mind.objective != BotObjective::Grab &&
+            mind.objective != BotObjective::Return)
         {
             if (ticks_ >= mind.strafe_until)
             {

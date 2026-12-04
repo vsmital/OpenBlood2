@@ -1,6 +1,7 @@
 #include "game/client_replication.h"
 #include "game/game_settings.h"
 #include "game/original/Door.h"
+#include "game/original/FlagObjects.h"
 #include "game/original/RotatingDoor.h"
 #include "game/original/GameStartPoint.h"
 #include "game/original/PickupObject.h"
@@ -524,6 +525,114 @@ namespace
         CHECK(team_kills * 5 <= enemy_kills && team_damage * 10 <= enemy_damage);
         CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
         std::cout << "Retail Team bot match: enemy-only targets and teammate fire holds passed\n";
+        return true;
+    }
+    // Flag counters of one CTF session: grabs and returns per the original
+    // FlagObjects, captures as the players' capture-only scores.
+    struct FlagTotals
+    {
+        std::uint64_t grabs = 0, returns = 0, drops = 0;
+        int captured = 0;
+    };
+    FlagTotals flag_totals(ServerSession& session)
+    {
+        FlagTotals totals;
+        for (const auto id : session.game().objects.snapshot())
+        {
+            const auto* record = session.game().objects.get(id);
+            if (const auto* flag = record ? dynamic_cast<const FlagObject*>(record->game.get()) : nullptr)
+            {
+                totals.grabs += flag->grabs;
+                totals.returns += flag->returns;
+                totals.drops += flag->drops;
+            }
+            if (const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr)
+                totals.captured += player->ctf_score;
+        }
+        return totals;
+    }
+    // A CTF match (lot B6): bots take the enemy flag, carry it to their own stand
+    // and capture, return their dropped flag and guard; the original FlagObjects
+    // and CPlayerObj rules count every grab and capture.
+    bool ctf(const char* data, const char* world)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 8;
+        rules.bot_skill = 4;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, std::string("multi/") + world, GAMETYPE_CTF, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(240);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        for (unsigned i = 0; i < 60 * 240; ++i)
+        {
+            CHECK(session.tick(error));
+            for (const auto& warning : session.take_warnings())
+            {
+                error = warning;
+                CHECK(warning.find("Bot") == std::string::npos);
+            }
+            if (std::getenv("BLOOD2_BOT_TRACE") && i == 600)
+            {
+                const auto& bases = session.bot_bases();
+                std::cout << "  bases ready " << session.bot_bases_ready() << ", stands "
+                          << bases[0].stand.slot << '/' << bases[1].stand.slot << " guard "
+                          << bases[0].guard.size() << '/' << bases[1].guard.size() << '\n';
+                for (const auto id : session.game().objects.snapshot())
+                    if (const auto* record = session.game().objects.get(id);
+                        record && (dynamic_cast<const FlagObject*>(record->game.get()) ||
+                                   dynamic_cast<const FlagStand*>(record->game.get())))
+                        std::cout << "  flag object " << id.slot << ' ' << record->state.m_Filename << " at "
+                                  << record->state.m_Pos.x << ',' << record->state.m_Pos.y << ','
+                                  << record->state.m_Pos.z << " dims " << record->dimensions.x << ','
+                                  << record->dimensions.y << ',' << record->dimensions.z << '\n';
+                for (const auto& base : bases)
+                    if (base.node != UINT32_MAX)
+                    {
+                        const auto& p = session.bot_navigation().nodes()[base.node].position;
+                        std::cout << "  base node at " << p.x << ',' << p.y << ',' << p.z << '\n';
+                    }
+                if (const auto* mind = session.bot_mind(session.bot_players().front()))
+                    for (const auto& player : mind->roster)
+                        std::cout << "  roster " << player.name << " team " << int(player.team) << '\n';
+            }
+            // Each bot's goal every BLOOD2_BOT_TRACE ticks (600 when not a number).
+            if (const char* trace = std::getenv("BLOOD2_BOT_TRACE");
+                trace && i % std::max(1, std::atoi(trace) > 1 ? std::atoi(trace) : 600) == 0)
+                for (const auto bot : session.bot_players())
+                {
+                    const auto body = session.bot_body(bot);
+                    const auto* mind = session.bot_mind(bot);
+                    if (!body || !mind)
+                        continue;
+                    std::vector<std::uint32_t> route;
+                    std::size_t next = 0;
+                    session.bot_route(bot, route, next);
+                    std::cout << "  t " << i / 60 << " bot " << bot << " objective " << int(mind->objective)
+                              << " base " << int(mind->objective_base) << " at " << body->position.x << ','
+                              << body->position.y << ',' << body->position.z << " to " << mind->objective_at.x << ','
+                              << mind->objective_at.y << ',' << mind->objective_at.z << " route " << next << '/'
+                              << route.size() << (mind->target ? " target" : "") << (mind->visible ? " visible" : "")
+                              << " hold " << mind->objective_hold << " health "
+                              << (mind->stats ? mind->stats->health : -1) << '\n';
+                }
+        }
+        const auto totals = flag_totals(session);
+        std::cout << "CTF bot match " << world << " 240 s: grabs " << totals.grabs << ", returns " << totals.returns
+                  << ", drops " << totals.drops << ", capture points " << totals.captured << ", flag goals "
+                  << session.bot_flag_goals << ", guard walks " << session.bot_guard_walks << ", frags";
+        for (const auto score : session.game().server.team_frags)
+            std::cout << ' ' << score;
+        std::cout << '\n';
+        CHECK(session.bot_flag_goals > 0 && session.bot_guard_walks > 0);
+        CHECK(totals.grabs >= 2 && totals.captured > 0);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail CTF bot match: grabs, captures and guards passed\n";
         return true;
     }
     // The navigation cache across sessions: run() wrote bb_crypt's graph, a new
@@ -1211,6 +1320,8 @@ namespace
     bool soak(const char* data, unsigned seconds, unsigned bots, unsigned stuck_limit, const char* filter)
     {
         std::string error;
+        // A filter starting "ctf" soaks the CTF maps in CTF mode (lot B6), else Bloodbath maps.
+        const bool ctf = filter && std::string_view(filter).starts_with("ctf");
         Config config;
         config.data_dir = path_from_utf8(data);
         std::vector<std::string> maps;
@@ -1218,7 +1329,7 @@ namespace
             Resources resources;
             CHECK(resources.mount_game(config, error));
             for (const auto& [path, entry] : resources.index())
-                if (path.starts_with("worlds/multi/bb_") && path.ends_with(".dat") &&
+                if (path.starts_with(ctf ? "worlds/multi/ctf_" : "worlds/multi/bb_") && path.ends_with(".dat") &&
                     (!filter || path.find(filter) != std::string::npos))
                     maps.push_back(path.substr(std::string("worlds/").size(),
                                                path.size() - std::string("worlds/").size() - 4));
@@ -1234,7 +1345,7 @@ namespace
             rules.bots = bots;
             rules.end = MatchEnd::Never;
             ServerSession session;
-            CHECK(session.start(config, map, GAMETYPE_BLOODBATH, error, rules));
+            CHECK(session.start(config, map, ctf ? GAMETYPE_CTF : GAMETYPE_BLOODBATH, error, rules));
             SoakRow row;
             row.map = map;
             bool clean = true;
@@ -1357,6 +1468,13 @@ namespace
                           << session.bot_failures << ", movement failures " << session.movement_failures
                           << ", control failures " << session.control_failures << ", clean " << clean << '\n';
             ok = ok && passed;
+            if (ctf)
+            {
+                const auto totals = flag_totals(session);
+                std::cout << "  " << map << " flags: grabs " << totals.grabs << ", returns " << totals.returns
+                          << ", drops " << totals.drops << ", capture points " << totals.captured << ", flag goals "
+                          << session.bot_flag_goals << ", guard walks " << session.bot_guard_walks << '\n';
+            }
             std::cout << map << ": frags " << row.frags << ", escapes " << session.bot_escapes << ", item approaches "
                       << session.bot_item_approaches << " (abandoned " << session.bot_items_abandoned << "), lifts "
                       << session.bot_lift_links << " (rides " << session.bot_lift_rides << ", given up "
@@ -1644,6 +1762,8 @@ int main(int argc, char** argv)
                    : 1;
     if (argc == 2 && std::string_view(argv[1]) == "strings")
         return strings() ? 0 : 1;
+    if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "ctf") // ctf <data> [world]
+        return ctf(argv[2], argc == 4 ? argv[3] : "ctf_cabana") ? 0 : 1;
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "brain")
         return brain(argc == 3 ? argv[2] : nullptr) ? 0 : 1;
     return argc == 2 && run(argv[1]) && cache(argv[1]) && match(argv[1]) && rotation(argv[1]) ? 0 : 1;

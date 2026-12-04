@@ -915,3 +915,48 @@ The Door port never pushes or crushes a body under a descending mover; it retrie
 each update (door contract, crushing pending). Any body in a lift shaft, human or bot,
 freezes the lift until it leaves. That engine gap, not bot steering, is the fix to make
 first; the committed code keeps its single bb_brownstar stall, within the soak limit.
+
+### CTF goals (lot B6, 2026-12-04)
+
+Bots now play CTF ([contract](../../contracts/bot_contracts.md#b6-ctf-goals)):
+grab the enemy flag, carry it to the own stand, capture when the own flag is home,
+return the own dropped flag by touch, and guard (every third team member, or a
+carrier waiting for the own flag). Stands are found once per graph from the
+replica's `flagbase.abc` skins. Each team's flag is bound by identity at that
+point, because ctf_jam's scenery reuses the flag models. A flag's status comes
+from the replica, but its position away from the stand only from the bot's own
+sight.
+
+Findings along the way:
+
+- **Retry tick.** A once-a-second retry written as `ticks_ % 60` never fired:
+  brains think every 15 ticks from an arbitrary offset. It is now an explicit
+  retry tick.
+- **ctf_jam scenery.** The first visible flag model was taken as the team flag.
+  On ctf_jam, scenery flags in midfield then looked "dropped", and every bot
+  went to return them (0 grabs).
+- **ctf_deadcities stacked stands.** The two stands sit 1,400 units above one
+  another. A direct approach judged by flat distance kept bots standing above or
+  below the flag, so a direct walk now needs the same level (96 units).
+- **Midfield duels.** On ctf_dmx, stopping to duel every enemy in view left no
+  grab in 300 s. Attackers, the carrier and a nearby returner now keep their
+  route while aiming and firing (9 grabs and 3 captures in the next soak).
+
+`network.bot_ctf` (ctf_cabana, 8 bots, skill 4, 240 s) passes on Windows/MSVC
+with all ten bot CTests. The final CTF soak (`soak ... 300 8 5 ctf`) passed:
+
+| Map | Grabs | Returns | Drops | Capture points | Frags | Stuck |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ctf_cabana` | 12 | 11 | 8 | 20 | 59 | 1 |
+| `ctf_deadcities` | 0 | 0 | 0 | 0 | 1 | 0 |
+| `ctf_dmx` | 4 | 3 | 3 | 0 | 136 | 0 |
+| `ctf_jam` | 12 | 10 | 7 | 15 | 63 | 0 |
+
+Capture points are 5 per capture. Results vary between runs: the earlier soak
+gave ctf_dmx 9 grabs and 15 points.
+
+ctf_deadcities is not playable for bots. Its halves are joined by three
+trigger-operated Doors (button lifts) and ladders. Bots support only touch-started
+lifts (the bb_midgard gap above), so no attacker reaches the enemy stand and the
+teams barely meet. The Bloodbath soak was not rerun: every CTF path is behind
+`GAMETYPE_CTF`, and the steering changes act only while a CTF objective is set.

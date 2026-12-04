@@ -15,6 +15,7 @@
 #include "net/world_snapshot.h"
 #include "server/bot_brain.h"
 #include "server/clock.h"
+#include <array>
 #include <deque>
 #include <future>
 #include <memory>
@@ -56,7 +57,17 @@ namespace OpenBlood2
         DVector entry{};
         bool open = false; // False when no open floor was found: walk to the middle.
     };
+    // A CTF flag stand as the bot replica shows it (lot B6): static map knowledge.
+    struct BotFlagBase
+    {
+        ObjectId stand;
+        DVector at{};                     // Stand position.
+        std::uint32_t node = UINT32_MAX;  // Graph node nearest the stand.
+        std::vector<std::uint32_t> guard; // Nodes around it in its region, walked while guarding.
+        ObjectId flag; // The team's flag (scenery can reuse the flag models: ctf_jam).
+    };
     struct BotMind;
+    enum class BotObjective : std::uint8_t;
     // Dedicated simulation owner. The current shared GameSession storage is
     // transitional until the client replica owns all presentation state.
     class ServerSession
@@ -213,6 +224,14 @@ namespace OpenBlood2
         bool bot_routing(std::uint64_t player) const;
         // The brain's memory (B3), for diagnostics and tests.
         const BotMind* bot_mind(std::uint64_t player) const;
+        const std::array<BotFlagBase, 2>& bot_bases() const
+        {
+            return bot_bases_;
+        }
+        bool bot_bases_ready() const
+        {
+            return bot_bases_ready_;
+        }
         // The bot's current route (graph nodes) and the index it steers to.
         bool bot_route(std::uint64_t player, std::vector<std::uint32_t>& nodes, std::size_t& next) const;
         std::uint64_t bot_navigation_builds = 0, bot_navigation_failures = 0, bot_routes = 0, bot_arrivals = 0;
@@ -238,6 +257,8 @@ namespace OpenBlood2
         std::uint64_t bot_lift_links = 0, bot_lift_rides = 0, bot_lift_failures = 0;
         // Ladders: links added (one per direction), climbs and descents completed, given up.
         std::uint64_t bot_ladder_links = 0, bot_ladder_climbs = 0, bot_ladder_failures = 0;
+        // CTF (B6): flag goals taken (grab, capture, return) and guard walks planned.
+        std::uint64_t bot_flag_goals = 0, bot_guard_walks = 0;
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
         std::uint64_t bot_doors = 0, bot_door_uses = 0;
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
@@ -408,6 +429,9 @@ namespace OpenBlood2
         std::vector<BotLadder> bot_ladders_;                          // Climbable ladders of this graph.
         std::unordered_map<std::uint32_t, std::size_t> bot_ladder_edges_; // Ladder edge index to bot_ladders_.
         std::vector<ObjectId> bot_doors_; // Doors a body opens by use or touch (not lifts), left out of the graph.
+        std::array<BotFlagBase, 2> bot_bases_; // CTF stands per team (index team - 1) of this graph.
+        bool bot_bases_ready_ = false;
+        std::uint64_t bot_bases_retry_ = 0; // Earliest tick of the next stand search.
         std::vector<std::unique_ptr<Bot>> bots_;
         std::size_t bot_target_ = 0;
         unsigned bot_capacity_ = 16;
@@ -428,6 +452,9 @@ namespace OpenBlood2
         void sense_bot(Bot&);
         void hear_bot(Bot&, const std::vector<Net::AudioEvent>&);
         void choose_bot_weapon(Bot&, float distance);
+        void prepare_bot_bases();
+        BotObjective choose_bot_objective(Bot&, DVector& at, DBYTE& base);
+        ObjectId bot_flag_carrier(DBYTE team) const;
         bool bot_sees(const Bot&, ObjectId target, DVector& point) const;
         bool bot_teammate_in_fire(const Bot&, DVector eye, DVector point, const BotWeapon*) const;
         void drive_bot(Bot&, DVector direction, MovementInput&);

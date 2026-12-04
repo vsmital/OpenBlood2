@@ -17,7 +17,8 @@ is new engine/game code, not a source port. Progress is recorded in the
   objects.
 - **Navigation is generated** from the loaded world (lot B2); no per-map content
   is required. Optional override files may follow.
-- **Bloodbath first.** Team and CTF behaviour are later lots on the same brain.
+- **Bloodbath first.** Team and CTF behaviour are later lots on the same brain
+  (CTF flag goals: lot B6; Team regrouping is not done).
 
 ## Lots
 
@@ -28,7 +29,8 @@ is new engine/game code, not a source port. Progress is recorded in the
 | B3 | Bloodbath brain: sight, aim/fire, weapon choice, fight/chase/item goals, `--bot-skill` | Implemented; tests pass on Windows/MSVC |
 | B4 | Host page bot rows, in-session add/remove, kept bot count, human-only LAN player count | Implemented; server and setup tests pass on Windows/MSVC (graphical client unbuilt there) |
 | B5 | Hearing: enemy noises from the client audio stream turn and send the bot | Implemented; tests pass on Windows/MSVC |
-| — | Team, then CTF goals | Later |
+| B6 | CTF goals: take, carry and capture the enemy flag, return the own flag, guard stands | Implemented; tests pass on Windows/MSVC |
+| — | Team regrouping, alternate fire | Later |
 
 ## B1 headless bot client
 
@@ -501,3 +503,59 @@ Preserve:
 - eviction that keeps the count;
 - returns bounded by capacity and rate;
 - unchanged offer schema.
+
+## B6 CTF goals
+
+The same brain (`bot_think.cpp`) gains flag goals in CTF games only
+(`GAMETYPE_CTF`); Bloodbath and Team are unchanged.
+
+- **What a bot knows.**
+  - The two stands are static map knowledge: `prepare_bot_bases` finds the
+    original `flagbase.abc` models in the bot replica (team by skin,
+    `flagbaseblue`/`flagbasered`), once per graph, retrying each second until
+    both appear. Each base keeps its nearest node and the nodes of that node's
+    region within 450 units (160 vertically), walked while guarding. Each
+    team's flag is then bound by identity: the one carried, else the nearest
+    within 128 units of its stand (ctf_jam's scenery reuses the flag models).
+  - Each flag's status is read from the replica (on its stand, carried as an
+    attachment, dropped), which every client holds. The original flag notices
+    reach only the acting player in this port, so they cannot stand in for it.
+  - Where a flag is away from its stand is known only from the bot's own sight
+    of the flag or its carrier (`bot_sees`), remembered 15 s. No wallhacks.
+- **Goals** (`choose_bot_objective`, four times a second):
+  1. Own flag dropped and known (within 3,000 units, or any distance when
+     carrying): **Return** by touching it.
+  2. Carrying the enemy flag: **Capture** at the own stand when the own flag is
+     on it, otherwise **Guard** the own stand (the original capture needs it).
+  3. Under 35 % health: no flag goal (the item goals run).
+  4. Every third team member in admission order (rank 1, 4, …) defends:
+     **Guard** the own stand, or the enemy stand while an enemy carries the own
+     flag (where that carrier must go).
+  5. Others: **Grab** the enemy flag on its stand or dropped where seen;
+     **Guard** the enemy stand while it is dropped out of sight (it returns
+     there) and the own stand while a teammate carries it.
+- **Following.** Flag goals plan a graph route to the node nearest the flag or
+  stand and walk the rest directly (`approach_until`, as for items), planning
+  again after two seconds short of it; the direct walk needs the same level
+  (within 96 units vertically: `ctf_deadcities` stacks its stands 1,400 units
+  apart). Guards walk between random guard nodes. A goal no route reaches turns
+  flag goals off for five seconds.
+- **Fighting.** The enemy carrying the own flag scores a third of its distance
+  when choosing a target. Attackers (Grab), the carrier (Capture) and a bot
+  returning its own flag within 800 units keep their route while aiming and
+  firing, without strafing: stopping to duel every enemy in view left no grab on
+  `ctf_dmx` in 300 s. Grab, Capture and Return also outrank chasing a lost or
+  heard enemy; guards fight in place as in Bloodbath.
+- **Counters.** `bot_flag_goals` (new Grab/Capture/Return goals),
+  `bot_guard_walks`.
+- **Tests.** `network.bot_ctf` runs 8 bots at skill 4 on `ctf_cabana` for 240 s
+  and needs at least two grabs and a capture, counted by the original
+  `FlagObject` and `CPlayerObj::ctf_score`. With `BLOOD2_BOT_SOAK`,
+  `network.bot_soak_ctf` soaks every `ctf_` map in CTF mode (a soak filter
+  starting `ctf` selects them).
+
+Preserve:
+- flag positions away from a stand only from the bot's own sight;
+- captures, returns and grabs only by touch through the original FlagObjects and
+  CPlayerObj rules (no bot-only rule);
+- unchanged Bloodbath and Team behaviour.

@@ -381,6 +381,9 @@ namespace OpenBlood2
         bot_ladders_.clear();
         bot_ladder_edges_.clear();
         bot_doors_.clear();
+        bot_bases_ = {};
+        bot_bases_ready_ = false;
+        bot_bases_retry_ = 0;
         auto& graph = bot_navigation_;
         if (graph.empty())
             return;
@@ -941,7 +944,7 @@ namespace OpenBlood2
             bot.clear_route();
             // Collecting: the route ends at the node nearest the pickup, which can
             // stand short of it (a raised stand, a niche): walk the rest directly.
-            if (bot.mind.item && bot.mind.approach_until > ticks_)
+            if ((bot.mind.item || bot.mind.objective != BotObjective::None) && bot.mind.approach_until > ticks_)
             {
                 std::uint64_t since = ticks_;
                 float best = std::numeric_limits<float>::max();
@@ -952,7 +955,8 @@ namespace OpenBlood2
             if (bot.escape != UINT32_MAX)
             {
                 const auto here = graph.nearest(body.position);
-                if (bot.mind.target || bot.mind.item || ticks_ > bot.escape_since + 300 ||
+                if (bot.mind.target || bot.mind.item || bot.mind.objective != BotObjective::None ||
+                    ticks_ > bot.escape_since + 300 ||
                     (here != UINT32_MAX && bot_region_[here] == bot_region_[bot.escape]))
                     bot.escape = UINT32_MAX;
                 else
@@ -963,7 +967,8 @@ namespace OpenBlood2
             }
             // Roam: a random node of the bot's own component, after a short pause.
             // The brain's own goals (an enemy, an item) come first.
-            if (!bot.roam || bot.mind.target || bot.mind.item || ++bot.idle_ticks < 30)
+            if (!bot.roam || bot.mind.target || bot.mind.item || bot.mind.objective != BotObjective::None ||
+                ++bot.idle_ticks < 30)
                 return;
             bot.idle_ticks = 0;
             const auto start = graph.nearest(body.position);
@@ -1712,6 +1717,7 @@ namespace OpenBlood2
         {
             bot.clear_route();
             bot.mind.target = bot.mind.item = {};
+            bot.mind.objective = BotObjective::None;
             bot.mind.approach_until = 0;
             bot.escape = UINT32_MAX;
             bot.mind.visible = bot.mind.chasing = bot.mind.aiming = false;

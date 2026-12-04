@@ -637,12 +637,17 @@ if(BLOOD2_TEST_DATA_DIR)
     set_tests_properties(network.bot_ladder_shaft PROPERTIES LABELS "headless;network;bots;private-data" TIMEOUT 600)
     add_test(NAME network.bot_team COMMAND network_server_bot_tests team "${BLOOD2_TEST_DATA_DIR}")
     set_tests_properties(network.bot_team PROPERTIES LABELS "headless;network;bots;combat;private-data" TIMEOUT 600)
+    add_test(NAME network.bot_ctf COMMAND network_server_bot_tests ctf "${BLOOD2_TEST_DATA_DIR}")
+    set_tests_properties(network.bot_ctf PROPERTIES LABELS "headless;network;bots;combat;private-data" TIMEOUT 900)
     if(BLOOD2_BOT_SOAK)
         # Every retail bb_ map, 6 bots, 300 simulated seconds each: no bot, movement or
         # control failure, no bot warning, at most 5 stuck bots per map (bb_bridge: 1-5
         # across runs on 2026-12-02: world-model deck and a blocked route; others 0-1).
         add_test(NAME network.bot_soak COMMAND network_server_bot_tests soak "${BLOOD2_TEST_DATA_DIR}" 300 6 5)
         set_tests_properties(network.bot_soak PROPERTIES LABELS "headless;network;bots;soak;private-data" TIMEOUT 4800)
+        # Every retail ctf_ map in CTF mode, 8 bots, 300 simulated seconds each (lot B6).
+        add_test(NAME network.bot_soak_ctf COMMAND network_server_bot_tests soak "${BLOOD2_TEST_DATA_DIR}" 300 8 5 ctf)
+        set_tests_properties(network.bot_soak_ctf PROPERTIES LABELS "headless;network;bots;soak;private-data" TIMEOUT 4800)
     endif()
 endif()
 

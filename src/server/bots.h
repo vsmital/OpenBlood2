@@ -26,6 +26,17 @@ namespace OpenBlood2
         bool primary = false, alternate = false;
     };
 
+    // CTF goals (lot B6): take the enemy flag, carry it to the own stand, touch the
+    // own dropped flag to return it, stay around a stand.
+    enum class BotObjective : std::uint8_t
+    {
+        None,
+        Grab,
+        Capture,
+        Return,
+        Guard,
+    };
+
     // Lot B3 memory: only what a client receives (roster, private stats and
     // loadout, the 20 Hz snapshot) plus its own line-of-sight queries.
     struct BotMind
@@ -53,6 +64,15 @@ namespace OpenBlood2
         DVector heard_at{};
         std::uint64_t heard_tick = 0;
         std::uint64_t deaf_until = 0; // Noises ignored until then (after an unreachable chase).
+        // CTF (lot B6): the flag goal followed, where it is, and until when goals
+        // are off after one no route reached. Where each team's flag was last
+        // seen away from its stand (index team - 1).
+        BotObjective objective = BotObjective::None;
+        DVector objective_at{};
+        DBYTE objective_base = 0; // Guard: the team whose stand is kept.
+        std::uint64_t objective_hold = 0;
+        std::array<DVector, 2> flag_seen{};
+        std::array<std::uint64_t, 2> flag_seen_tick{};
     };
 
     // One in-process headless client. It owns only client-side state: CMoveMgr
