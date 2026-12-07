@@ -136,7 +136,7 @@ namespace OpenBlood2
                     return fail("Enter applies the edited address");
                 if (frame == 47 && menu.page != MenuPage::MultiplayerLan)
                     return fail("native LAN browser");
-                if (frame == 52 && (menu.page != MenuPage::MultiplayerHost || menu.items.size() != 13))
+                if (frame == 52 && (menu.page != MenuPage::MultiplayerHost || menu.items.size() != 14))
                     return fail("CTF host rules");
                 if (frame == 53 && menu.page != MenuPage::MultiplayerRotation)
                     return fail("native map rotation");
