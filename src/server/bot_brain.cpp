@@ -14,12 +14,13 @@ namespace OpenBlood2
     const BotSkillTable& default_bot_skills()
     {
         // Reaction s, aim error rad, turn rad/s, fire cone rad, vision, awareness, hearing.
-        // Retuned 2026-12-02 after manual play: easy and fair were too sharp. Easy
-        // now reacts in about 1.3 s with about 11 degrees of aim noise, turns
-        // slowly and sees and hears less; hard and expert are unchanged.
+        // Retuned 2026-12-02 after manual play (easy and fair were too sharp) and
+        // relaxed again 2026-12-08: easy reacts in about 1.8 s with about 17 degrees
+        // of aim noise, turns slowly and sees and hears less; fair sits between it
+        // and normal. Normal, hard and expert are unchanged.
         static constexpr BotSkillTable table{{
-            {1.3f, .2f, 2.5f, .015f, 1500, .2f, .45f},
-            {.85f, .12f, 4.f, .025f, 2200, .4f, .32f},
+            {1.8f, .3f, 2.f, .015f, 1200, .15f, .55f},
+            {1.15f, .17f, 3.2f, .025f, 1800, .3f, .4f},
             {.5f, .065f, 6.f, .035f, 3000, .65f, .22f},
             {.3f, .032f, 9.f, .05f, 4000, .85f, .14f},
             {.2f, .018f, 12.f, .06f, 5000, 1.f, .08f},

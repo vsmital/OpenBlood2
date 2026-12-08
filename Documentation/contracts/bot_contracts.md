@@ -439,13 +439,14 @@ they are tuning kept in `bot_brain.cpp`.
 
   | Level | Reaction | Aim error | Turn rate | Fire cone | Vision | Awareness | Hearing |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-  | 1 easy | 1.3 s | 0.2 rad | 2.5 rad/s | 0.015 rad | 1,500 | 0.2 | 0.45 |
-  | 2 fair | 0.85 s | 0.12 | 4 | 0.025 | 2,200 | 0.4 | 0.32 |
+  | 1 easy | 1.8 s | 0.3 rad | 2 rad/s | 0.015 rad | 1,200 | 0.15 | 0.55 |
+  | 2 fair | 1.15 s | 0.17 | 3.2 | 0.025 | 1,800 | 0.3 | 0.4 |
   | 3 normal | 0.5 s | 0.065 | 6 | 0.035 | 3,000 | 0.65 | 0.22 |
   | 4 hard | 0.3 s | 0.032 | 9 | 0.05 | 4,000 | 0.85 | 0.14 |
   | 5 expert | 0.2 s | 0.018 | 12 | 0.06 | 5,000 | 1 | 0.08 |
 
-  Easy, fair and normal were softened on 2026-12-02 after manual play.
+  Easy, fair and normal were softened on 2026-12-02 after manual play; easy and
+  fair were relaxed again on 2026-12-08.
 - **Tuning file.** A server session reads the optional `bot_skills.cfg` in the
   user directory at start (`config/bot_skills.example.cfg` lists every key and
   the built-in values). Lines are `level.field=value`; missing keys keep the
