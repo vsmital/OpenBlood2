@@ -6,6 +6,7 @@
 #include "game/server_adapter.h"
 #include "net/admission.h"
 #include "net/audio_events.h"
+#include "net/character_files.h"
 #include "net/content.h"
 #include "net/effect_events.h"
 #include "net/movement.h"
@@ -264,6 +265,10 @@ namespace OpenBlood2
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
         std::uint64_t bot_doors = 0, bot_door_uses = 0;
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
+        const std::array<std::optional<Net::CharacterLoadout>, 4>& bot_loadouts() const
+        {
+            return bot_loadouts_;
+        }
         const BotSkillTable& bot_skills() const
         {
             return bot_skills_;
@@ -389,6 +394,8 @@ namespace OpenBlood2
         unsigned mode_ = 0;
         MultiplayerRules rules_;
         BotSkillTable bot_skills_ = default_bot_skills(); // Defaults or bot_skills.cfg.
+        // Each character's retail Players file, read at start; absent: the original fallback.
+        std::array<std::optional<Net::CharacterLoadout>, 4> bot_loadouts_{};
         std::vector<std::string> rotation_;
         std::size_t map_index_ = 0;
         std::optional<std::uint64_t> ending_tick_;

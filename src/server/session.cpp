@@ -64,6 +64,17 @@ namespace OpenBlood2
             if (!load_bot_skills(user / "bot_skills.cfg", bot_skills_, bot_skills_file, skills_error))
                 warnings_.push_back("Bot skills unchanged: " + skills_error);
         }
+        // Bots carry their character's original multiplayer file like a human client.
+        for (std::uint8_t character = 0; character < bot_loadouts_.size(); ++character)
+        {
+            Net::CharacterLoadout loadout;
+            std::string loadout_error;
+            bot_loadouts_[character].reset();
+            if (Net::load_character_loadout(config.data_dir, character, loadout, loadout_error))
+                bot_loadouts_[character] = loadout;
+            else
+                warnings_.push_back("Bot loadout: " + loadout_error + "; using weapons 1-9 and default attributes");
+        }
         error.clear();
         if (!game_.initialize())
         {

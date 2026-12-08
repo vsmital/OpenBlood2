@@ -30,7 +30,7 @@ namespace OpenBlood2
         if (index >= names.size())
             profile.name += " " + std::to_string(index / names.size() + 1);
         profile.name += ")";
-        return profile; // Original absent-B2C attributes/weapons, automatic team.
+        return profile; // Absent-B2C attributes/weapons (spawn_bot applies the file), automatic team.
     }
     bool ServerSession::is_bot(std::uint64_t player) const
     {
@@ -1423,6 +1423,8 @@ namespace OpenBlood2
         auto bot = std::make_unique<Bot>(bot_collision_.world());
         bot->random.seed(std::uint32_t(index + 1));
         bot->profile = bot_profile(index);
+        if (const auto& loadout = bot_loadouts_[bot->profile.character])
+            Net::apply_loadout(bot->profile, *loadout);
         if (!join_bot(*bot, error))
             return false;
         if (player)

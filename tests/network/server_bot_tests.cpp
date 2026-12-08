@@ -840,6 +840,53 @@ namespace
     // Alternate fire: four skill-5 bots on bb_crypt, each holding only one weapon
     // with infinite ammunition (re-armed after every respawn), 40 s per weapon.
     // The weapon frames must make the server fire that weapon's alternate.
+    // Each bot joins with its character's retail Players file: attributes and the
+    // weapon of every slot, as the original client sends them.
+    bool loadouts(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 4;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        for (const auto& warning : session.take_warnings())
+            CHECK(warning.find("loadout") == std::string::npos);
+        for (const auto& loadout : session.bot_loadouts())
+            CHECK(loadout.has_value());
+        CHECK((session.bot_loadouts()[1]->weapons == std::array<std::uint8_t, 9>{1, 5, 2, 7, 10, 3, 12, 14, 15}));
+        for (unsigned i = 0; i < 3; ++i)
+            CHECK(session.tick(error));
+        std::array<bool, 4> seen{};
+        for (const auto id : session.game().objects.snapshot())
+            if (auto* record = session.game().objects.get(id))
+                if (auto* player = dynamic_cast<CPlayerObj*>(record->game.get()))
+                {
+                    const auto character = player->m_nCharacter;
+                    CHECK(character < 4 && !seen[character]);
+                    seen[character] = true;
+                    const auto& loadout = *session.bot_loadouts()[character];
+                    CHECK(player->m_nAttribStrength == loadout.attributes[0] &&
+                          player->m_nAttribSpeed == loadout.attributes[1] &&
+                          player->m_nAttribResistance == loadout.attributes[2] &&
+                          player->m_nAttribMagic == loadout.attributes[3]);
+                    auto& inventory = player->m_InventoryMgr;
+                    CHECK(inventory.GetWeapon(0) && inventory.GetWeapon(0)->data.m_nType == WEAP_MELEE);
+                    for (unsigned slot = 0; slot < loadout.weapons.size(); ++slot)
+                    {
+                        const auto* weapon = inventory.GetWeapon(slot + 1);
+                        if (!weapon || weapon->data.m_nType != loadout.weapons[slot])
+                            std::cerr << "character " << int(character) << " slot " << slot + 1 << '\n';
+                        CHECK(weapon && weapon->data.m_nType == loadout.weapons[slot]);
+                    }
+                }
+        CHECK(seen == (std::array<bool, 4>{true, true, true, true}));
+        CHECK(session.bot_failures == 0);
+        std::cout << "Retail bot loadouts: four characters joined with their Players files\n";
+        return true;
+    }
     bool alternate(const char* data, const char* only)
     {
         std::string error;
@@ -1972,6 +2019,8 @@ int main(int argc, char** argv)
         return door(argv[2]) ? 0 : 1;
     if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "alternate")
         return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "loadouts")
+        return loadouts(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "lift")
         return lift(argv[2]) ? 0 : 1;
     if (argc >= 3 && argc <= 5 && std::string_view(argv[1]) == "ladder") // ladder <data> [world] [index]

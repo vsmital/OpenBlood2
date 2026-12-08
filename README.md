@@ -39,6 +39,12 @@ engine (SDL3/SDL_GPU). This is a fork of
   awareness and hearing. Copy `config/bot_skills.example.cfg` (shipped in every
   archive), keep only the lines you change, and edit them. A file with an invalid
   value is ignored as a whole, and the match logs why.
+- **Character loadouts.** As in the original, each character joins a network game
+  with the weapons and attributes of its file in the game's `Players` folder
+  (`Caleb.b2c`, `Ophelia.b2c`, `Ishmael.b2c`, `Gabby.b2c`); pickups only add
+  ammunition. Players and bots both use them, so Tesla, Minigun, Death Ray,
+  Voodoo, Orb and Life Leech are in play. Key 1 is the knife; the file's nine
+  slots are keys 2–0.
 
 ## Play
 

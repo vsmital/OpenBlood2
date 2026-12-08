@@ -1056,3 +1056,26 @@ bots, 300 s each, 0-3 stalls per map (bb_brownstar's lift and bb_deathcanyon's
 off-graph spot, as before), 2,202 frags in all. The full headless suite passes;
 `network.ctf_capture_processes` failed once only when run in parallel with
 everything else and passes alone.
+
+### Character loadouts (2026-12-08)
+
+Testing the v0.7.0-bots.3 release showed every network player and bot with the
+same weapons, the M16 on key 0, and no Tesla, Minigun, Death Ray, Voodoo, Orb or
+Life Leech. The original client sends the attributes and slot weapons of its
+`Players/*.b2c` character file; the port always sent the reference client's
+absent-file fallback (weapons 1–9, 5/3/3/1). Pickups give only ammunition in
+network games, so the fallback was all anyone could carry.
+
+Clients and bots now read the retail file of their character (`net/character_files`):
+
+| Character | Attributes | Keys 2–0 |
+| --- | --- | --- |
+| Caleb | 5/3/3/1 | Beretta, Flare, Shotgun, M16, Napalm, Bug Spray, Tesla, Howitzer, Singularity |
+| Ophelia | 2/5/1/4 | Beretta, Sniper, Mac-10, Napalm, Bug Spray, Flare, Death Ray, Voodoo, Orb |
+| Ishmael | 1/3/3/5 | Orb, Shotgun, M16, Howitzer, Sniper, Tesla, Death Ray, Voodoo, Life Leech |
+| Gabriella | 5/1/5/1 | M16, Shotgun, Napalm, Howitzer, Tesla, Minigun, Singularity, Mac-10, Death Ray |
+
+An unusable file keeps the fallback with a warning. Tests:
+`network.character_files_decode`/`_lookup` (headless), `network.character_files_private`
+(the four retail files) and `network.bot_loadouts` (four bots join bb_crypt with
+their files' attributes and every slot's weapon).

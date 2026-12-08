@@ -18,6 +18,7 @@
 #include "game/menu_preferences.h"
 #include "game/original/ConversationTrigger.h"
 #include "net/address.h"
+#include "net/character_files.h"
 #include "net/discovery.h"
 #include "server/network.h"
 #include <algorithm>
@@ -96,6 +97,17 @@ namespace OpenBlood2
         profile.name = options.network_name;
         profile.team = options.network_team;
         profile.character = options.network_character;
+        // The original client sends its character file's attributes and weapons; a
+        // missing or unusable file keeps the source's absent-file fallback.
+        if (Net::CharacterLoadout loadout;
+            Net::load_character_loadout(config.data_dir, profile.character, loadout, error))
+        {
+            Net::apply_loadout(profile, loadout);
+            spdlog::info("Network loadout: {}", Net::character_file_name(profile.character));
+        }
+        else
+            spdlog::warn("Network loadout: {}; using weapons 1-9 and default attributes", error);
+        error.clear();
         if (!Net::valid_profile(profile))
         {
             error = "Invalid multiplayer player profile";

@@ -48,7 +48,7 @@ add_library(blood2_startup STATIC src/engine/config.cpp src/engine/resources.cpp
 target_include_directories(blood2_startup PUBLIC src)
 blood2_project_options(blood2_startup)
 
-add_library(blood2_net STATIC src/net/discovery.cpp src/net/effect_events.cpp src/net/audio_events.cpp src/net/address.cpp src/net/transport.cpp src/net/content.cpp src/net/admission.cpp src/net/world_snapshot.cpp src/net/world_patch.cpp src/net/world_state.cpp src/net/collision_codec.cpp src/net/movement.cpp src/net/player_events.cpp src/net/player_commands.cpp src/net/weapon_frames.cpp)
+add_library(blood2_net STATIC src/net/discovery.cpp src/net/effect_events.cpp src/net/audio_events.cpp src/net/address.cpp src/net/transport.cpp src/net/content.cpp src/net/admission.cpp src/net/world_snapshot.cpp src/net/world_patch.cpp src/net/world_state.cpp src/net/collision_codec.cpp src/net/movement.cpp src/net/player_events.cpp src/net/player_commands.cpp src/net/weapon_frames.cpp src/net/character_files.cpp)
 target_include_directories(blood2_net PUBLIC src)
 target_link_libraries(blood2_net PUBLIC blood2_startup PRIVATE enet)
 blood2_project_options(blood2_net)

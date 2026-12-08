@@ -533,8 +533,22 @@ body and physics descriptors agree. Invalid character/skin/name values, duplicat
 init and non-player/non-retail loadout types fail before allocation or a random
 draw. Valid attributes retain the existing source clamp and 12-point limit.
 The original weapon acquisition, dual-hand request and slot-1 selection order stay.
-The absent-B2C fallback in the reference client contains weapons 1 through 9;
-the current solo PlayerInit default deliberately remains a single Beretta.
+The joining client sends its character's original multiplayer character file,
+as the reference client's SendPlayerInitMessage does: the fifteen DWORDs of
+`SharedDefs.h` B2C (character, color, the four attributes, the weapons of slots
+1–9) from the installation's `Players/` directory, one retail file per selectable
+character (`Caleb.b2c`, `Ophelia.b2c`, `Ishmael.b2c`, `Gabby.b2c`; directory and
+file names matched case-insensitively). Weapon pickups stay ammunition-only in
+network games, so these files decide which weapons a player carries and on which
+key (key 1 is always the knife, the file's slots are keys 2–0). Like the source's
+single `fread`, a longer file is read from its first 60 bytes. A shorter file,
+another character's file, an attribute outside 1–5, a weapon a
+network player cannot carry (above 17, or a value that does not fit a byte) or a
+file above 4 KiB is refused with a warning, and the client keeps the reference
+client's absent-file fallback: weapons 1 through 9 and 5/3/3/1. The color field
+is not used; the skin stays the profile's. The profile already carried attributes
+and weapons, so the protocol is unchanged. The current solo PlayerInit default
+deliberately remains a single Beretta.
 
 `SetMultiplayerAmmo` supplies None (empty), Half (25 bullets/4 shells), Normal
 (50 bullets/8 shells/5 BMG/20 batteries/5 spray/10 flares/10 fuel), Double

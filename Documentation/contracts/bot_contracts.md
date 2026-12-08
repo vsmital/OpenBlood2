@@ -75,8 +75,12 @@ collision replica shared by all bots.
 - **Profiles.**
   - Names follow the original Chosen in character order: `Caleb (bot)`,
     `Ophelia (bot)`, and so on, then `Caleb (bot 2)` for the second round.
-  - Each bot uses the original absent-B2C attributes and weapons, the automatic
-    team and the default skin.
+  - Each bot carries its character's retail character file (`Players/Caleb.b2c`,
+    `Ophelia.b2c`, `Ishmael.b2c`, `Gabby.b2c`): its attributes and the weapon of
+    every slot, read once when the session starts, exactly as a human client sends
+    them. A missing or unusable file is a session warning, and that character's
+    bots keep the original absent-file fallback (weapons 1–9, 5/3/3/1). Bots use
+    the automatic team and the default skin.
   - The wire roster carries no bot flag; the name identifies the bot. A roster
     bit would need a protocol revision.
 - **Options.**
