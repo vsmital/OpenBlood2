@@ -68,6 +68,42 @@ blood2 --data-dir "/path/to/Blood II" --host multi/bb_crypt --bots 5 --bot-skill
 blood2-server --data-dir "/path/to/Blood II" --world multi/ctf_cabana --mode ctf --bots 8
 ```
 
+### Dedicated server
+
+`blood2-server` runs a match, its bots included, in its own console process
+without a window. A long or busy match plays more smoothly this way than when
+the game hosts it, because the game then simulates the server on the same
+thread that draws your frames. Run it on another PC, or beside the game on the
+same one:
+
+```sh
+blood2-server --data-dir "/path/to/Blood II" --world multi/bb_bloodkeep --bots 8 --bot-skill 2 --end never
+```
+
+Then join it from the game, either through **BLOODBATH** > **Join** (the server
+answers LAN discovery) or directly:
+
+```sh
+blood2 --data-dir "/path/to/Blood II" --connect 127.0.0.1
+```
+
+Use the server's address instead of `127.0.0.1` from another PC, with
+`:port` appended for a non-default port.
+
+- **Maps and modes:** `--world` takes a retail `multi/bb_*` map (`--mode bloodbath`
+  or `team`) or a `multi/ctf_*` map (`--mode ctf`). Repeat `--map` to add up to
+  50 maps to the rotation.
+- **Match end:** `--end frags|time|either|never` picks the rule (default `frags`),
+  with `--frag-limit` (default 25) and `--time-limit` in minutes (default 10).
+- **Players and bots:**
+  - `--max-players` (1–16) sets the player limit, and `--bots` must stay below it.
+  - When the server is full, a joining player replaces a bot.
+  - Unlike an in-game host, the bot count can't be changed during the match.
+- **Network:** gameplay uses UDP 27888 (`--port`, `--bind`). LAN discovery uses
+  UDP 27889; `--no-lan` turns it off. Allow both through the firewall for other PCs.
+- **Stopping:** Ctrl+C stops the server, or `--ticks N` stops it after N ticks
+  (60 per second). `blood2-server --help` lists every option.
+
 The user directory, where `bot_skills.cfg` goes, is:
 - Windows: `%APPDATA%\OpenBlood2\Blood2`
 - Linux: `~/.local/share/OpenBlood2/Blood2`

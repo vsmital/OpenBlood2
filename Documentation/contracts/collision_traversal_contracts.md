@@ -118,3 +118,12 @@ contact dispatch are unchanged; see the
 [server step report](../implementation/reports/server_step_cost.md).
 `physics_vector` tests only `abs(component) <= 1e7f`, which is already false for
 NaN and infinities (no `/fp:fast` or `-ffast-math` anywhere in the build).
+
+`SweepMemo` (one per server adapter) answers `sweep_scene`'s primary-world query
+and the non-solid gravity MoveObject query: a body resting on the floor repeats
+the same small gravity step every substep. A direct-mapped entry (1,024 slots)
+returns its stored result only when the world object, its geometry `revision()`
+(global, changed by build/transform/clear) and every input bit (from, to, half,
+allowed penetration, start mode) match, so a hit is exactly the fresh query.
+Only `CollisionWork`, a diagnostic, records less work. Object sweeps, contact
+dispatch and order are unchanged (`services.collision_traversal`).

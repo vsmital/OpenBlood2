@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 
 namespace OpenBlood2
@@ -448,6 +449,32 @@ namespace OpenBlood2
         query(0, from, to, half, hit, found, nullptr, nullptr, allowed_penetration, start, &departed);
         hit.departed = departed;
         return found ? CollisionQuery::Hit : CollisionQuery::Miss;
+    }
+    CollisionQuery SweepMemo::sweep(const CollisionWorld& world, DVector from, DVector to, DVector half,
+                                    CollisionHit& hit, double allowed_penetration, StartOverlap start)
+    {
+        // Raw bits: -0 and 0 (or NaN payloads) only miss, never alias.
+        std::array<std::uint32_t, 12> key{};
+        const float values[9]{from.x, from.y, from.z, to.x, to.y, to.z, half.x, half.y, half.z};
+        std::memcpy(key.data(), values, sizeof values);
+        std::memcpy(key.data() + 9, &allowed_penetration, sizeof allowed_penetration);
+        key[11] = std::uint32_t(start);
+        std::uint64_t hash = 1469598103934665603ull;
+        for (const auto word : key)
+            hash = (hash ^ word) * 1099511628211ull;
+        if (entries_.empty())
+            entries_.resize(size);
+        auto& entry = entries_[(hash ^ hash >> 32) % size];
+        if (entry.world == &world && entry.revision == world.revision() && entry.key == key)
+        {
+            ++hits;
+            hit = entry.hit;
+            return entry.result;
+        }
+        ++misses;
+        const auto result = world.sweep(from, to, half, hit, allowed_penetration, start);
+        entry = {&world, world.revision(), key, result, hit};
+        return result;
     }
     const char* body_placement_name(BodyPlacementResult result)
     {

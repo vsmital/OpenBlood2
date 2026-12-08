@@ -121,6 +121,34 @@ namespace OpenBlood2
                    double allowed_penetration = 0, StartOverlap start = StartOverlap::Block,
                    std::uint32_t* departed = nullptr) const;
     };
+    // Repeats of an identical primary-world sweep (a body resting on the floor re-sweeps
+    // the same tiny gravity step every substep) return the stored result. The key is
+    // every input bit plus the world's identity and geometry revision, and the sweep is
+    // a pure function of them, so a hit equals a fresh query (only CollisionWork, a
+    // diagnostic, counts less work). Direct-mapped and bounded; misses just replace.
+    class SweepMemo
+    {
+      public:
+        CollisionQuery sweep(const CollisionWorld&, DVector from, DVector to, DVector half, CollisionHit& hit,
+                             double allowed_penetration = 0, StartOverlap start = StartOverlap::Block);
+        void clear()
+        {
+            entries_.clear();
+        }
+        std::uint64_t hits = 0, misses = 0;
+
+      private:
+        struct Entry
+        {
+            const CollisionWorld* world = nullptr;
+            std::uint64_t revision = 0;
+            std::array<std::uint32_t, 12> key{};
+            CollisionQuery result = CollisionQuery::Invalid;
+            CollisionHit hit;
+        };
+        static constexpr std::size_t size = 1024;
+        std::vector<Entry> entries_; // Allocated on first use.
+    };
     DVector rotate_vector(DVector, DRotation);
     DRotation multiply_rotation(DRotation, DRotation);
     DRotation inverse_rotation(DRotation);

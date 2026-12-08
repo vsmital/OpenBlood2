@@ -475,6 +475,8 @@ namespace OpenBlood2
         // Physics steps skipped for bodies lost outside the padded world box (02_CityHubB's
         // startcrate), and FLAG_REMOVEIFOUTSIDE objects removed there.
         std::uint64_t outside_world_holds = 0, outside_world_removals = 0;
+        // Repeated identical primary-world sweeps of MoveObject (resting bodies).
+        SweepMemo world_sweeps;
         bool advance_models(double seconds);
         const auto& variables() const
         {

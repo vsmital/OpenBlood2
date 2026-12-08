@@ -54,7 +54,7 @@ namespace OpenBlood2
                                               CollisionHit& nearest, const std::vector<ObjectId>& ids,
                                               HOBJECT ignore_extra, double allowed_penetration, StartOverlap start)
     {
-        auto result = collision->sweep(from, to, dims, nearest, allowed_penetration, start);
+        auto result = world_sweeps.sweep(*collision, from, to, dims, nearest, allowed_penetration, start);
         if (result == CollisionQuery::Invalid)
             return result;
         auto departed = nearest.departed;
@@ -424,12 +424,12 @@ namespace OpenBlood2
         {
             auto end = vector_add(position, remaining);
             CollisionHit nearest;
-            auto query =
-                (r->state.m_Flags & FLAG_SOLID)
-                    ? sweep_body(position, end, nearest, passed, allowed_penetration, start)
-                    : ((r->state.m_Flags & FLAG_GRAVITY) && !(r->state.m_Flags & FLAG_GOTHRUWORLD)
-                           ? collision->sweep(position, end, r->dimensions, nearest, allowed_penetration, start)
-                           : CollisionQuery::Miss);
+            auto query = (r->state.m_Flags & FLAG_SOLID)
+                             ? sweep_body(position, end, nearest, passed, allowed_penetration, start)
+                             : ((r->state.m_Flags & FLAG_GRAVITY) && !(r->state.m_Flags & FLAG_GOTHRUWORLD)
+                                    ? world_sweeps.sweep(*collision, position, end, r->dimensions, nearest,
+                                                         allowed_penetration, start)
+                                    : CollisionQuery::Miss);
             r->start_departures += nearest.departed;
             if (query == CollisionQuery::Invalid)
             {

@@ -445,6 +445,33 @@ namespace
         CHECK(world.sweep({150, 50, 150}, {150, -50, 150}, {}, hit) == CollisionQuery::Hit);
         CHECK(hit.fraction == .3 && std::abs(hit.point.y - 20) < 1e-5);
         CHECK(world.work().triangle_bounds_tests == world.work().triangle_tests + world.work().triangle_rejections);
+        // A repeated identical sweep returns the stored result, equal to a fresh query;
+        // a geometry revision or any differing input queries again.
+        {
+            SweepMemo memo;
+            CollisionHit fresh, first, again;
+            const auto expected =
+                world.sweep({150, 50, 150}, {150, -50, 150}, {1, 1, 1}, fresh, .01, StartOverlap::LeaveOrSlide);
+            CHECK(memo.sweep(world, {150, 50, 150}, {150, -50, 150}, {1, 1, 1}, first, .01,
+                             StartOverlap::LeaveOrSlide) == expected);
+            const auto tests = world.work().triangle_tests;
+            CHECK(memo.sweep(world, {150, 50, 150}, {150, -50, 150}, {1, 1, 1}, again, .01,
+                             StartOverlap::LeaveOrSlide) == expected);
+            CHECK(memo.hits == 1 && memo.misses == 1 && world.work().triangle_tests == tests);
+            CHECK(again.fraction == fresh.fraction && again.polygon == fresh.polygon &&
+                  again.point.y == fresh.point.y && again.normal.y == fresh.normal.y);
+            CHECK(memo.sweep(world, {150, 50, 150}, {150, -50, 150}, {1, 1, 1}, again, .01) == expected);
+            CHECK(memo.misses == 2); // Another overlap mode is another key.
+            CHECK(world.transform({}, {0, 20, 0}, {}));
+            CHECK(memo.sweep(world, {150, 50, 150}, {150, -50, 150}, {1, 1, 1}, again, .01,
+                             StartOverlap::LeaveOrSlide) == CollisionQuery::Hit);
+            CHECK(memo.misses == 3 && std::abs(again.point.y - 1) < 1e-5);
+            const auto copy = world; // Another world object is another key, even with equal geometry.
+            CHECK(memo.sweep(copy, {150, 50, 150}, {150, -50, 150}, {1, 1, 1}, again, .01,
+                             StartOverlap::LeaveOrSlide) == CollisionQuery::Hit);
+            CHECK(memo.misses == 4 && std::abs(again.point.y - 1) < 1e-5);
+            CHECK(world.transform({}, {}, {0, 20, 0}));
+        }
         world.clear();
         CHECK(world.work().node_tests == 0 && world.work().triangle_tests == 0);
         CHECK(world.sweep({}, {}, {}, hit) == CollisionQuery::Miss && world.work().node_tests == 0);

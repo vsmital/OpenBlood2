@@ -266,6 +266,15 @@ namespace OpenBlood2
         bool weapon_stalled = false;
         unsigned frames = 0;
         std::vector<Net::PrivateEvent> events;
+        // Periodic cost log: a long match must not slow down (see m9_bots.md).
+        struct Interval
+        {
+            NetworkClient::Clock::time_point start = NetworkClient::Clock::now();
+            unsigned frames = 0, ticks = 0;
+            double worst = 0, server = 0, client = 0, scene = 0;
+        } interval;
+        const auto ms = [](auto from)
+        { return std::chrono::duration<double, std::milli>(NetworkClient::Clock::now() - from).count(); };
         const auto leave = [&]()
         {
             if (leaving)
@@ -440,9 +449,12 @@ namespace OpenBlood2
                     error = "Invalid host clock";
                     return failed();
                 }
+                const auto server_start = NetworkClient::Clock::now();
                 for (unsigned i = 0; i < ticks; ++i)
                     if (!server->tick(error))
                         return failed();
+                interval.ticks += ticks;
+                interval.server += ms(server_start);
                 if (!network->pump(now, error))
                     return failed();
             }
@@ -461,6 +473,7 @@ namespace OpenBlood2
             // Preserve reliable Control order: selection/use precede this frame's
             // weapon timeline. Existing bindings suppress held fire across menus/focus.
             const auto fire = controls.sample_fire(commands_blocked);
+            const auto client_start = NetworkClient::Clock::now();
             if (!client.update(now, input, controls.enabled && controls.focused, error, {fire.primary, fire.alternate}))
             {
                 if (server)
@@ -474,6 +487,7 @@ namespace OpenBlood2
                 }
                 return failed();
             }
+            interval.client += ms(client_start);
             // A full ACK window pauses only the weapon timeline; name each stall
             // once. It ends when a weapon frame is sent again.
             if (client.weapon_wait_ticks != weapon_wait_seen && !weapon_stalled)
@@ -631,12 +645,14 @@ namespace OpenBlood2
                 scene.camera_position = camera.camera_position;
                 scene.fov_x = client.fov_x();
                 scene.weapons = {&client.weapons().views()[0], &client.weapons().views()[1]};
+                const auto scene_start = NetworkClient::Clock::now();
                 if (!presenter.update(scene, error) ||
                     !presenter.record(scene, commands, target, format, width, height, error))
                 {
                     SDL_CancelGPUCommandBuffer(commands);
                     return failed();
                 }
+                interval.scene += ms(scene_start);
             }
             ImGui_ImplSDLGPU3_PrepareDrawData(ImGui::GetDrawData(), commands);
             SDL_GPUColorTargetInfo color{};
@@ -663,6 +679,17 @@ namespace OpenBlood2
             captured |= capture_frame;
             if (visible)
                 ++frames;
+            ++interval.frames;
+            interval.worst = std::max(interval.worst, ms(now));
+            if (const double span = ms(interval.start); span >= 30000)
+            {
+                const double n = interval.frames;
+                spdlog::info("Network performance: {:.1f} fps, frame worst {:.1f} ms; per frame server {:.2f} ms "
+                             "({} ticks), client {:.2f} ms, scene {:.2f} ms",
+                             n * 1000 / span, interval.worst, interval.server / n, interval.ticks, interval.client / n,
+                             interval.scene / n);
+                interval = {};
+            }
             if (last && !leave())
                 return failed();
             DisplayOptions::pace(frame_start, settings.fps_limit);
