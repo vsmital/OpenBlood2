@@ -243,6 +243,33 @@ namespace OpenBlood2
         return false;
     }
 
+    ObjectId ServerSession::bot_team_leader(const Bot& bot, DVector& at) const
+    {
+        // Team games (not CTF, which has flag goals): the first living human
+        // teammate in admission order leads, else the first living bot. Bots are
+        // told apart by the " (bot" name suffix every roster shows; positions come
+        // from the bot replica, like the teammate fire check.
+        if (mode_ != GAMETYPE_TEAMPLAY)
+            return {};
+        const auto self = bot.movement.setup().owner.object;
+        DBYTE team = 0;
+        for (const auto& player : bot.mind.roster)
+            if (player.object == self)
+                team = player.team;
+        if (!team)
+            return {};
+        for (const bool human : {true, false})
+            for (const auto& player : bot.mind.roster)
+            {
+                const auto* object = player.object ? bot_world_.get(player.object) : nullptr;
+                if (player.team != team || !object || !(object->flags & FLAG_VISIBLE) || object->attached ||
+                    (player.name.find(" (bot") == std::string::npos) != human)
+                    continue;
+                at = object->pose.position;
+                return player.object;
+            }
+        return {};
+    }
     bool ServerSession::bot_teammate_in_fire(const Bot& bot, DVector eye, DVector point,
                                              const BotWeapon* weapon) const
     {
@@ -489,6 +516,50 @@ namespace OpenBlood2
         }
         const float distance = mind.target ? flat(eye, mind.seen) : 0;
         const auto* weapon = bot.loadout ? bot_weapon(bot.loadout->weapons[0]) : nullptr;
+        // Team regrouping: the leader's place and how far this bot strayed from it.
+        // A bot leading waits for a teammate left far behind (`lagging`).
+        DVector leader_at{};
+        auto leader = ticks_ >= mind.regroup_hold ? bot_team_leader(bot, leader_at) : ObjectId{};
+        bool lagging = false;
+        if (leader && leader == bot.movement.setup().owner.object)
+        {
+            leader = {};
+            DBYTE team = 0;
+            for (const auto& player : mind.roster)
+                if (player.object == bot.movement.setup().owner.object)
+                    team = player.team;
+            for (const auto& player : mind.roster)
+                if (const auto* object = player.team == team && player.object != bot.movement.setup().owner.object
+                                             ? bot_world_.get(player.object)
+                                             : nullptr;
+                    object && (object->flags & FLAG_VISIBLE) && !object->attached &&
+                    flat(body.position, object->pose.position) > 800)
+                    lagging = true;
+        }
+        const float apart = leader ? flat(body.position, leader_at) : 0;
+        const bool strayed = leader && (apart > 600 || std::abs(leader_at.y - body.position.y) > 300);
+        if (!leader)
+            mind.regrouping = false;
+        // Along the graph to the leader, planning again once it moved 300 units
+        // from the goal; a leader no route reaches turns regrouping off for 5 s.
+        const auto regroup = [&]
+        {
+            if (mind.regrouping && bot.next < bot.route.size() && flat(mind.goal, leader_at) < 300)
+                return;
+            const auto node = bot_navigation_.nearest(leader_at);
+            if (node != UINT32_MAX && plan_bot_route(bot, node))
+            {
+                if (!mind.regrouping)
+                    ++bot_regroups;
+                mind.regrouping = true;
+                mind.goal = leader_at;
+            }
+            else
+            {
+                mind.regrouping = false;
+                mind.regroup_hold = ticks_ + 300;
+            }
+        };
 
         // Decisions four times a second: weapon, then goal.
         if (ticks_ >= mind.next_think)
@@ -537,6 +608,8 @@ namespace OpenBlood2
                                  (objective == BotObjective::Return && flat(body.position, objective_at) < 800);
             const bool urgent = objective == BotObjective::Grab || objective == BotObjective::Capture ||
                                 objective == BotObjective::Return;
+            if (mind.target || mind.item || objective != BotObjective::None)
+                mind.regrouping = false; // Fighting, chasing or collecting comes first.
             if (mind.visible && !running)
             {
                 mind.item = {};
@@ -670,6 +743,9 @@ namespace OpenBlood2
                 ObjectId pick;
                 DVector at{};
                 float best = .25f * (1.3f - skill.awareness);
+                // Away from the leader only needed items are worth the detour.
+                if (strayed)
+                    best = std::max(best, 1.f);
                 std::erase_if(mind.ignored, [&](const auto& entry) { return entry.second <= ticks_; });
                 const auto start = bot_navigation_.nearest(body.position);
                 for (const auto& object : bot_world_.frame().objects)
@@ -748,6 +824,30 @@ namespace OpenBlood2
                     }
                     else
                         mind.ignored.emplace_back(pick, ticks_ + 600); // Unreachable from here: 10 s.
+                }
+                else if (leader && apart > 400)
+                    regroup(); // Nothing wanted: back to the leader.
+                else if ((leader || lagging) && bot.next >= bot.route.size())
+                {
+                    // Beside the leader: walk to a random node within 500 units of
+                    // it, so a group moves together instead of standing in a pile.
+                    // A leader waiting for its team walks around its own place.
+                    if (lagging)
+                        leader_at = body.position;
+                    mind.regrouping = false;
+                    std::vector<std::uint32_t> near;
+                    const auto here = bot_navigation_.nearest(body.position);
+                    const auto& nodes = bot_navigation_.nodes();
+                    for (std::uint32_t i = 0; i < nodes.size(); ++i)
+                        if (flat(nodes[i].position, leader_at) < 500 &&
+                            std::abs(nodes[i].position.y - leader_at.y) < 160 &&
+                            (here == UINT32_MAX || nodes[i].component == nodes[here].component))
+                            near.push_back(i);
+                    if (!near.empty() && plan_bot_route(bot, near[bot.random() % near.size()]))
+                    {
+                        mind.goal = nodes[bot.route.back()].position;
+                        ++bot_escort_walks;
+                    }
                 }
                 else if (bot.next >= bot.route.size() && bot.random() % 2)
                 {

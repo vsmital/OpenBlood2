@@ -18,7 +18,7 @@ is new engine/game code, not a source port. Progress is recorded in the
 - **Navigation is generated** from the loaded world (lot B2); no per-map content
   is required. Optional override files may follow.
 - **Bloodbath first.** Team and CTF behaviour are later lots on the same brain
-  (CTF flag goals: lot B6; Team regrouping is not done).
+  (CTF flag goals: lot B6; Team regrouping: 2026-12-09).
 
 ## Lots
 
@@ -31,7 +31,7 @@ is new engine/game code, not a source port. Progress is recorded in the
 | B5 | Hearing: enemy noises from the client audio stream turn and send the bot | Implemented; tests pass on Windows/MSVC |
 | B6 | CTF goals: take, carry and capture the enemy flag, return the own flag, guard stands | Implemented; tests pass on Windows/MSVC |
 | B7 | Alternate fire for eight original weapons | Implemented; tests pass on Windows/MSVC |
-| — | Team regrouping, item use | Later |
+| — | Team regrouping (done 2026-12-09), item use | Later |
 
 ## B1 headless bot client
 
@@ -511,6 +511,39 @@ Preserve:
 - eviction that keeps the count;
 - returns bounded by capacity and rate;
 - unchanged offer schema.
+
+## Team regrouping (2026-12-09)
+
+In Team games only (`GAMETYPE_TEAMPLAY`; CTF keeps its flag goals, Bloodbath has no
+teams) bots stay near a team leader when nothing more urgent is going on.
+
+- **Leader** (`bot_team_leader`): the first living human teammate in roster
+  (admission) order, else the first living bot. Bots are told apart by the
+  " (bot" name suffix every roster shows; living means visible in the bot
+  replica. Teammate positions come from the replica, as for the teammate fire
+  check; enemies still need sight or hearing.
+- **Followers.** Fighting, chasing and collecting keep their priority. A bot more
+  than 600 units from its leader (or 300 vertically) takes only items worth at
+  least 1 (health when hurt, armor, valuable weapons), and with nothing wanted
+  routes to the node nearest the leader, planning again once the leader moved
+  300 units from that goal. Within 400 units it walks to random nodes within
+  500 units of the leader (same graph component, 160 vertically) instead of
+  roaming the map. A leader no route reaches turns regrouping off for five
+  seconds.
+- **A bot leader** waits for its team: while a living teammate is more than 800
+  units away it walks around its own place instead of roaming.
+- **Counters.** `bot_regroups` (routes planned to a leader), `bot_escort_walks`.
+- **Measured** (6 bots, skill 4, 90 s, one deterministic match per map; mean
+  horizontal distance between living teammates, with / without regrouping):
+  bb_bodies 879 / 1246, bb_jgrave 725 / 1009, bb_bloodkeep 776 / 857, bb_crypt
+  1431 / 1144. bb_crypt, the map with the most frags, does not improve: leaders
+  die and respawn across the map and followers rarely catch up (no escort walk).
+  `network.bot_team` checks that regrouping happens, not how close teams stay.
+
+Preserve:
+- teammate positions from the replica only, enemies from sight or hearing;
+- no regrouping outside Team games;
+- fighting, chasing and needed items before regrouping.
 
 ## B6 CTF goals
 

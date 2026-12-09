@@ -30,7 +30,9 @@ Reported from manual play, tracked here until done:
    Hosting in-process adds about 12 %.
 
 Other known gaps (alternate fire, item use, world-model floors, ladders, Team
-and CTF goals) are listed in each lot's known limits below.
+and CTF goals) are listed in each lot's known limits below. Team regrouping was
+added on 2026-12-09 ([bot contracts](../../contracts/bot_contracts.md#team-regrouping-2026-12-09)):
+teams stay closer on bb_bodies, bb_jgrave and bb_bloodkeep, not on bb_crypt.
 
 ## Delivered
 

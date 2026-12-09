@@ -76,6 +76,10 @@ namespace OpenBlood2
         std::uint64_t objective_hold = 0;
         std::array<DVector, 2> flag_seen{};
         std::array<std::uint64_t, 2> flag_seen_tick{};
+        // Team regrouping: following the leader, and until when regrouping is off
+        // after a leader no route reached.
+        bool regrouping = false;
+        std::uint64_t regroup_hold = 0;
     };
 
     // One in-process headless client. It owns only client-side state: CMoveMgr

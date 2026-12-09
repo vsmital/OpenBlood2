@@ -469,6 +469,9 @@ namespace
         std::vector<Tracked> tracked;
         unsigned enemy_kills = 0, team_kills = 0, suicides = 0;
         float enemy_damage = 0, team_damage = 0;
+        // Cohesion: once a second, the mean horizontal distance between living teammates.
+        double spread = 0;
+        unsigned spread_pairs = 0;
         for (unsigned i = 0; i < 60 * 90; ++i)
         {
             CHECK(session.tick(error));
@@ -512,12 +515,30 @@ namespace
                 entry->dead = now;
                 entry->points = points;
             }
+            if (i % 60 == 0 && i >= 60 * 10) // After ten seconds of spreading out from the spawns.
+                for (std::size_t a = 0; a < players.size(); ++a)
+                    for (std::size_t b = a + 1; b < players.size(); ++b)
+                    {
+                        const auto* x = session.game().objects.get(ids[a]);
+                        const auto* y = session.game().objects.get(ids[b]);
+                        if (!x || !y || players[a]->m_damage.IsDead() || players[b]->m_damage.IsDead() ||
+                            players[a]->GetTeamID() != players[b]->GetTeamID())
+                            continue;
+                        spread +=
+                            std::hypot(x->state.m_Pos.x - y->state.m_Pos.x, x->state.m_Pos.z - y->state.m_Pos.z);
+                        ++spread_pairs;
+                    }
         }
         std::cout << "Team bot match 90 s: enemy kills " << enemy_kills << ", team kills " << team_kills
                   << ", suicides/world " << suicides << ", damage to enemies " << enemy_damage << ", to teammates "
                   << team_damage << ", shots " << session.bot_shots << ", held for teammates "
-                  << session.bot_friendly_holds << '\n';
+                  << session.bot_friendly_holds << ", regroups " << session.bot_regroups << ", escort walks "
+                  << session.bot_escort_walks << ", mean teammate distance "
+                  << (spread_pairs ? spread / spread_pairs : 0) << '\n';
         CHECK(enemy_kills >= 2 && session.bot_shots > 0 && session.bot_friendly_holds > 0);
+        // Regrouping (2026-12-09) plans routes to the leader; how close teams stay
+        // varies by map and is compared in the bot report, not asserted.
+        CHECK(session.bot_regroups > 0);
         // Measured 2026-12-03 over fresh runs: with the hold 0 to 1/27 of enemy damage
         // went to teammates (7 runs), with it disabled 1/13 to 1/38 (5 runs). One match
         // cannot separate the two; this guards against gross regressions (targeting

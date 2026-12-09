@@ -262,6 +262,8 @@ namespace OpenBlood2
         std::uint64_t bot_ladder_links = 0, bot_ladder_climbs = 0, bot_ladder_failures = 0;
         // CTF (B6): flag goals taken (grab, capture, return) and guard walks planned.
         std::uint64_t bot_flag_goals = 0, bot_guard_walks = 0;
+        // Team regrouping: routes planned to the team leader, and walks around it.
+        std::uint64_t bot_regroups = 0, bot_escort_walks = 0;
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
         std::uint64_t bot_doors = 0, bot_door_uses = 0;
         bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
@@ -473,6 +475,7 @@ namespace OpenBlood2
         void prepare_bot_bases();
         BotObjective choose_bot_objective(Bot&, DVector& at, DBYTE& base);
         ObjectId bot_flag_carrier(DBYTE team) const;
+        ObjectId bot_team_leader(const Bot&, DVector& at) const;
         bool bot_sees(const Bot&, ObjectId target, DVector& point) const;
         bool bot_teammate_in_fire(const Bot&, DVector eye, DVector point, const BotWeapon*) const;
         void drive_bot(Bot&, DVector direction, MovementInput&);
