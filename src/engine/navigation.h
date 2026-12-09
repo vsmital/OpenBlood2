@@ -29,8 +29,9 @@ namespace OpenBlood2
     using NavigationSweep = std::function<CollisionQuery(DVector from, DVector to, DVector half, CollisionHit&)>;
     struct NavigationLimits
     {
-        std::size_t nodes = 65536, edges = 8 * 65536;
-        std::uint64_t probes = 4000000;
+        // Community maps reach 744,000 nodes and 12.7M probes (2014 megapack, bbhelltechnotronic).
+        std::size_t nodes = 1 << 20, edges = 8 << 20;
+        std::uint64_t probes = 32000000;
     };
     enum class NavigationLink : std::uint8_t
     {

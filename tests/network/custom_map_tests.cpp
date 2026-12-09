@@ -299,7 +299,7 @@ namespace
     // Diagnostic (not registered): every multiplayer map a mod archive adds, started on a server
     // with that mod and simulated for five seconds; with bots > 0 also until their navigation
     // graph and 20 s more. Prints one line per map and passes only when every map runs.
-    bool pack(const char* data, const char* archive, bool nightmares, unsigned bots)
+    bool pack(const char* data, const char* archive, bool nightmares, unsigned bots, std::string_view only)
     {
         std::string error;
         Config config;
@@ -311,7 +311,7 @@ namespace
         std::vector<std::pair<std::string, unsigned>> maps;
         for (const auto& [path, entry] : mod.index())
             for (const unsigned mode : {unsigned(GAMETYPE_BLOODBATH), unsigned(GAMETYPE_CTF)})
-                if (multiplayer_map_path(path, mode, nightmares))
+                if (multiplayer_map_path(path, mode, nightmares) && path.find(only) != std::string::npos)
                     maps.emplace_back(path, mode);
         std::size_t passed = 0;
         for (const auto& [path, mode] : maps)
@@ -337,7 +337,13 @@ namespace
                       << int(seconds) << " s";
             if (ok && bots)
                 std::cout << ", navigation " << session.bot_navigation_builds << ", routes " << session.bot_routes
-                          << ", shots " << session.bot_shots << ", bot failures " << session.bot_failures;
+                          << ", shots " << session.bot_shots << ", bot failures " << session.bot_failures
+                          << ", nodes " << session.bot_navigation().nodes().size() << ", edges "
+                          << session.bot_navigation().edges().size() << ", probes "
+                          << session.bot_navigation().report().probes << ", candidates "
+                          << session.bot_navigation().report().candidates << ", generation "
+                          << session.bot_navigation().report().seconds << " s, largest component "
+                          << session.bot_navigation().report().largest_component;
             if (!ok)
                 std::cout << ": " << failure;
             for (const auto& warning : warnings)
@@ -358,9 +364,9 @@ int main(int argc, char** argv)
         return join(argv[2]) ? 0 : 1;
     if (argc == 3 && mode == "bots")
         return bots(argv[2]) ? 0 : 1;
-    if (argc >= 4 && argc <= 6 && mode == "pack")
+    if (argc >= 4 && argc <= 7 && mode == "pack")
         return pack(argv[2], argv[3], argc > 4 && std::string_view(argv[4]) == "nightmares",
-                    argc > 5 ? unsigned(std::atoi(argv[5])) : 0)
+                    argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? std::string_view(argv[6]) : "")
                    ? 0
                    : 1;
     if (argc == 4 && mode == "mods")

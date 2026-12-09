@@ -1945,7 +1945,6 @@ unreadable geometry still refuses the map. `network.mod_maps` covers both sides 
 copy whose RandomSoundFX class is renamed. With the 2014 community megapack
 (`B2_MEGAPACK2014.REZ`, 76 maps) 73 maps start; three (`bb_badstreets`, `bb_roadhouse`,
 `bb_hang'em high2`) are refused by the DAT reader (root BSP). With two bots 72 run:
-`bb_polygontastic` loses every GameStartPoint (a `GameType` property of another type), and
-on 13 maps the bots' navigation graph exceeds its node, sample or probe limit, so they
-spawn but do not roam.
+`bb_polygontastic` loses every GameStartPoint (a `GameType` property of another type).
+Bots roam all of them since the navigation limits were raised ([bot contracts](bot_contracts.md)).
 

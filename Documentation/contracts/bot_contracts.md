@@ -152,7 +152,13 @@ file is read; generated graphs are cached in the user directory (below).
     gravity and air control (drag 15, steering toward the target).
 - **Bounds and determinism.** Generation is deterministic for the same geometry and
   agent, and bounded by node, edge and probe limits. Exceeding a limit keeps no
-  partial graph. Weakly connected components are recorded per node.
+  partial graph. Weakly connected components are recorded per node. The limits
+  (2026-12-09) are 1,048,576 nodes, eight edges per node and 32M probes: the 2014
+  community megapack needs up to 744,000 nodes, 5.9M edges and 12.7M probes
+  (`bbhelltechnotronic`), and 13 of its maps exceeded the former 65,536 nodes or 4M
+  probes. Such a map takes 10–77 s to generate the first time (worker thread, bots
+  wait without a route), then loads from the cache. The limits are part of the
+  cache key, so older caches regenerate once; retail graphs are unchanged.
 - **Route start (2026-12-03).** A route starts at the closest node (two cells
   around, the `nearest` height window, `NavigationGraph::near`) that a body sweep
   from where the bot stands reaches, lifted by a step so stairs are not walls; at
