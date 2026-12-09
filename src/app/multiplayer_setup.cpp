@@ -12,14 +12,15 @@ namespace OpenBlood2
         maps.clear();
         rotation.clear();
         map = 0;
-        if (config.demo || config.nightmares || !config.overlays.empty())
+        if (config.demo || !config.overlays.empty())
         {
-            error = "Multiplayer requires The Chosen retail data without mods.";
+            error = "Multiplayer requires The Chosen or Nightmares data without mods.";
             return false;
         }
+        addon = config.nightmares;
         for (const auto& [path, entry] : resources.index())
-            if ((path.starts_with("worlds/multi/bb_") || path.starts_with("worlds/multi/ctf_")) &&
-                path.ends_with(".dat"))
+            if (multiplayer_map_path(path, GAMETYPE_BLOODBATH, addon) ||
+                multiplayer_map_path(path, GAMETYPE_CTF, addon))
                 maps.push_back(path);
         std::sort(maps.begin(), maps.end());
         if (maps.empty())
@@ -37,7 +38,7 @@ namespace OpenBlood2
     {
         std::vector<std::string> out;
         for (const auto& p : maps)
-            if (p.starts_with(game_type() == GAMETYPE_CTF ? "worlds/multi/ctf_" : "worlds/multi/bb_"))
+            if (multiplayer_map_path(p, game_type(), addon))
                 out.push_back(p);
         return out;
     }

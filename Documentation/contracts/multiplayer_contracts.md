@@ -26,7 +26,7 @@ Preserve these boundaries; any new frontend access to the session goes through
 `HostThread`.
 
 No retail wire compatibility, downloads, mods,
-demo, Nightmares/Soccer, cooperative campaign, spectator role, multiplayer saves,
+demo, Soccer, add-on player characters, cooperative campaign, spectator role, multiplayer saves,
 master server, relay/NAT traversal or host migration is introduced.
 
 Original references: `sources/blood2/ClientShellDLL/NetStart.cpp` (STARTGAME_HOST,
@@ -74,8 +74,8 @@ ENetHost has one owner. Reliable control/events, reliable initial state, and
 unreliable sequenced snapshots use separate channels. Decode and queue budgets
 apply before mutation; no serialized native layouts or pointers.
 
-Protocol, retail edition and a full-content SHA-256 fingerprint must match before
-admission. The save fingerprint is insufficient: it hashes directory metadata,
+Protocol, edition (retail or Nightmares) and a full-content SHA-256 fingerprint must
+match before admission. The save fingerprint is insufficient: it hashes directory metadata,
 not all archive payload bytes. Initial state includes current persistent effects,
 looping audio and attachments, without replaying historical one-shots. Private
 HUD/inventory/camera events go only to their owner. Disconnect/reconnect creates
@@ -594,7 +594,7 @@ into a temporary value and validate the complete packet before committing it.
 Names, profile values, mounted map paths, player/object identities and world
 generations have explicit limits; no pointer or content payload is transmitted.
 
-Hello validates protocol, retail edition and complete mounted-content SHA-256.
+Hello validates protocol, the server's edition and complete mounted-content SHA-256.
 WorldOffer names the current approved map and world generation. Ready carries
 that generation and the profile after the client loads its own map. Only then
 may ServerSession create/initialize the original player and return Joined.
@@ -1889,3 +1889,25 @@ Six GPU tests passed for menu rendering and traversal, dedicated play, hosting a
 shutdown. A separate SDL-driven check hosted with a UTF-8 name and custom port,
 joined by discovery and direct address, then left and ended the game through the
 native menu. The host and both clients ran on the same machine.
+
+## Nightmares multiplayer maps (2026-12-09)
+
+A Nightmares server (`--nightmares` on `blood2-server`, or hosting from the Nightmares
+edition's BLOODBATH hub) mounts the retail set plus `BLOOD2NM.REZ` and plays the add-on's
+four Bloodbath maps `worlds_ao/multi_ao/bb_techno`, `bb_sewers`, `bb_dungeon` and
+`bb_grayskull` beside the retail `worlds/multi/` maps, like the original add-on server's
+`Multi_ao` level list. `multiplayer_map_path` is the one rule for a playable map: a
+lowercase `bb_` (Bloodbath, Team) or `ctf_` (CTF) DAT under `worlds/multi/`, or with the
+add-on under `worlds_ao/multi_ao/`, at most 100 bytes. The server rotation, the host
+page's map list and the join offer all use it; the soccer maps (`soc_*`, `GAMETYPE_SOCCER`)
+and the add-on campaign worlds are never offered.
+
+The client's Hello reports the edition of its mounted data and the server refuses any
+other edition (`Reject::Edition`) before comparing content. The content fingerprint adds
+an edition tag only for Nightmares, so retail fingerprints are unchanged and a Nightmares
+set never matches a retail one even over the same archives. A retail server refuses an
+add-on map name. World preparation accepts network requests in the Nightmares edition;
+demo data, data mods and multiplayer restores stay refused. Players keep the four Chosen
+characters: the add-on characters, Soccer/Toe Tag and the add-on `_AO` server strings are
+later lots (N10). Bots need no per-map data and play every add-on map
+(`network.nightmares_bots`).

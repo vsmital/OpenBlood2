@@ -1,4 +1,5 @@
 #pragma once
+#include <string_view>
 // Values from original Shared/SharedDefs.h and Shared/NetDefs.h.
 enum GameType
 {
@@ -27,6 +28,30 @@ constexpr bool network_game_type(unsigned type)
 constexpr bool team_game_type(unsigned type)
 {
     return type == GAMETYPE_TEAMPLAY || type == GAMETYPE_CTF;
+}
+// A normalized world path the network modes play: worlds/multi/bb_*.dat (Bloodbath and Team) or
+// ctf_*.dat (CTF), and with `addon` (the Nightmares edition) the same under worlds_ao/multi_ao/,
+// whose maps the original add-on server lists beside the retail ones. Names are lowercase
+// letters, digits, '_' and '-'; paths stay within 100 bytes.
+constexpr bool multiplayer_map_path(std::string_view path, unsigned mode, bool addon)
+{
+    constexpr std::string_view retail = "worlds/multi/", nightmares = "worlds_ao/multi_ao/", extension = ".dat";
+    const std::string_view prefix = mode == GAMETYPE_CTF ? "ctf_" : "bb_";
+    std::size_t folder = 0;
+    if (path.starts_with(retail))
+        folder = retail.size();
+    else if (addon && path.starts_with(nightmares))
+        folder = nightmares.size();
+    if (!network_game_type(mode) || !folder || path.size() > 100 || !path.ends_with(extension) ||
+        path.size() <= folder + prefix.size() + extension.size())
+        return false;
+    const auto name = path.substr(folder, path.size() - folder - extension.size());
+    if (!name.starts_with(prefix))
+        return false;
+    for (const char c : name)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return false;
+    return true;
 }
 enum SaveType
 {

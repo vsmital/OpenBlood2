@@ -314,6 +314,11 @@ namespace OpenBlood2
         {
             return fingerprint_;
         }
+        // The edition a joining client must report: that of the mounted data.
+        Net::Edition edition() const
+        {
+            return game_.resources.nightmares() ? Net::Edition::Nightmares : Net::Edition::Retail;
+        }
 
       private:
         GameSession game_;

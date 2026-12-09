@@ -21,15 +21,11 @@ namespace OpenBlood2::Net
         };
         bool valid(const WorldOffer& v)
         {
-            // The remote peer names only an already-mounted retail map, never a path
-            // to download or open outside the resource index.
-            if (!v.world || !network_game_type(v.mode) || !v.capacity || v.capacity > max_players ||
-                v.path.size() > 100 || !v.path.starts_with("worlds/multi/") || !v.path.ends_with(".dat"))
-                return false;
-            const auto name = std::string_view(v.path).substr(13, v.path.size() - 17);
-            return name.starts_with(v.mode == GAMETYPE_CTF ? "ctf_" : "bb_") &&
-                   std::all_of(name.begin(), name.end(), [](unsigned char c)
-                               { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'; });
+            // The remote peer names only an already-mounted multiplayer map, never a path to
+            // download or open outside the resource index. The Hello edition check decides
+            // whether worlds_ao/multi_ao/ maps can exist on both sides.
+            return v.world && network_game_type(v.mode) && v.capacity && v.capacity <= max_players &&
+                   multiplayer_map_path(v.path, v.mode, true);
         }
         bool valid(const AdmissionMessage& message)
         {
@@ -204,7 +200,7 @@ namespace OpenBlood2::Net
             case Reject::Protocol:
                 return "Protocol version mismatch";
             case Reject::Edition:
-                return "Retail The Chosen is required";
+                return "The server runs the other edition (The Chosen or Nightmares)";
             case Reject::Content:
                 return "Mounted content SHA-256 mismatch";
             case Reject::Order:

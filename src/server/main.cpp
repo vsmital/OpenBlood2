@@ -37,7 +37,9 @@ int main(int argc, char** argv)
         {
             std::cout << "OpenBlood2 dedicated server (M9: Bloodbath, Team and CTF enabled)\n"
                       << "  --data-dir PATH  External retail installation (or BLOOD2_DATA_DIR)\n"
-                      << "  --world NAME     Retail multi/bb_* or multi/ctf_* map\n"
+                      << "  --nightmares     Mount the Nightmares add-on (BLOOD2NM.REZ); clients need it too\n"
+                      << "  --world NAME     multi/bb_* or multi/ctf_* map; with --nightmares also\n"
+                      << "                   worlds_ao/multi_ao/bb_* (techno, sewers, dungeon, grayskull)\n"
                       << "  --mode MODE      bloodbath, team or ctf\n"
                       << "  --end RULE       frags (default), time, either, never\n"
                       << "  --frag-limit N   Default 25; zero is immediate (Bloodbath needs a player)\n"
@@ -61,6 +63,11 @@ int main(int argc, char** argv)
         if (arg == "--no-lan")
         {
             lan = false;
+            continue;
+        }
+        if (arg == "--nightmares")
+        {
+            options.nightmares = true;
             continue;
         }
         if (++i >= argc)

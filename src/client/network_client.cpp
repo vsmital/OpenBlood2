@@ -166,7 +166,8 @@ namespace OpenBlood2
         }
         if (event.kind == Net::EventKind::Connected)
         {
-            if (phase_ != Phase::Connecting || !send(Net::Hello{Net::Edition::Retail, digest_}, error))
+            const auto edition = resources_.nightmares() ? Net::Edition::Nightmares : Net::Edition::Retail;
+            if (phase_ != Phase::Connecting || !send(Net::Hello{edition, digest_}, error))
                 return false;
             phase_ = Phase::Offer;
             deadline_ = now + 30s;

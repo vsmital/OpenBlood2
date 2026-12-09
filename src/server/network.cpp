@@ -182,7 +182,7 @@ namespace OpenBlood2
             const auto* hello = std::get_if<Net::Hello>(&message);
             if (!hello)
                 return reject(Net::Reject::Order);
-            if (hello->edition != Net::Edition::Retail)
+            if (hello->edition != session_.edition())
                 return reject(Net::Reject::Edition);
             if (hello->content != session_.fingerprint())
                 return reject(Net::Reject::Content);

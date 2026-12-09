@@ -59,7 +59,7 @@ untouched solo publication.
 
 The playable host's server runs on its own thread (`HostThread`, 2026-12-09); the frontend
 reaches the session only through it (published counts, queued bot changes, locked `inspect`,
-`stop` before closing). Lot 7 (protocol 24) adds bounded LAN discovery on its own UDP 27889 socket. Schema-1
+`stop` before closing). Nightmares servers (`--nightmares`, or the add-on's BLOODBATH hub) also play the four `worlds_ao/multi_ao/` Bloodbath maps ([contracts](Documentation/contracts/multiplayer_contracts.md#nightmares-multiplayer-maps-2026-12-09)); Hello carries the edition and a mismatch is refused before content, `multiplayer_map_path` is the one playable-map rule (no soccer maps), and add-on characters and Soccer remain N10 work. Lot 7 (protocol 24) adds bounded LAN discovery on its own UDP 27889 socket. Schema-1
 offers are hints and joining keeps the full content admission. The desktop BLOODBATH
 hub, portable Host/Join pages and in-session controls now use the original menu
 canvas with localized labels. Preserve the retail desktop entry gate, paused solo

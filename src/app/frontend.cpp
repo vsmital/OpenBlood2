@@ -375,11 +375,11 @@ namespace OpenBlood2
                 }
             };
             menu.vr = xr_mode;
-            // Bloodbath's portable Host/Join forms are offered only on desktop retail.
+            // Bloodbath's portable Host/Join forms are offered on desktop retail and Nightmares.
 #if SDL_PLATFORM_ANDROID || SDL_PLATFORM_IOS
             menu.multiplayer = false;
 #else
-            menu.multiplayer = !xr_mode && !config.demo && !config.nightmares && config.overlays.empty();
+            menu.multiplayer = !xr_mode && !config.demo && config.overlays.empty();
 #endif
             menu.setup = true;
             menu.settings = preferences.settings;

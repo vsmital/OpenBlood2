@@ -28,25 +28,26 @@ namespace OpenBlood2
                               const MultiplayerRules& rules)
     {
         error.clear();
-        if (started_ || !network_game_type(mode) || !rules.valid() || config.demo || config.nightmares ||
-            !config.overlays.empty())
+        if (started_ || !network_game_type(mode) || !rules.valid() || config.demo || !config.overlays.empty())
         {
-            error = "Dedicated startup requires a fresh retail multiplayer session with valid rules and no mods";
+            error = "Dedicated startup requires a fresh retail or Nightmares multiplayer session with valid rules "
+                    "and no mods";
             return false;
         }
         rotation_.clear();
         const auto append = [&](std::string_view map)
         {
             std::string path;
-            if (!world_resource_path(map, false, path) ||
-                !path.starts_with(mode == GAMETYPE_CTF ? "worlds/multi/ctf_" : "worlds/multi/bb_"))
+            if (!world_resource_path(map, config.nightmares, path) ||
+                !multiplayer_map_path(path, mode, config.nightmares))
                 return false;
             rotation_.push_back(std::move(path));
             return true;
         };
         if (!append(name))
         {
-            error = "Select a retail worlds/multi/bb_ map (Bloodbath/Team) or ctf_ map (CTF)";
+            error = "Select a multi/bb_ map (Bloodbath/Team) or multi/ctf_ map (CTF); the Nightmares edition "
+                    "adds worlds_ao/multi_ao/ maps";
             return false;
         }
         for (const auto& map : rules.following_maps)

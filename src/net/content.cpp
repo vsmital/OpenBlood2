@@ -9,9 +9,9 @@ namespace OpenBlood2::Net
     bool content_fingerprint(const Resources& resources, Sha256Digest& out, std::string& error)
     {
         error.clear();
-        if (resources.demo() || resources.nightmares() || resources.mounts().empty() || resources.mounts().size() > 32)
+        if (resources.demo() || resources.mounts().empty() || resources.mounts().size() > 32)
         {
-            error = "Multiplayer requires mounted retail The Chosen data";
+            error = "Multiplayer requires mounted retail The Chosen or Nightmares data";
             return false;
         }
         Sha256 fingerprint;
@@ -19,6 +19,13 @@ namespace OpenBlood2::Net
         header.text("OpenBlood2 network content v1", 32);
         header.u32(std::uint32_t(resources.mounts().size()));
         fingerprint.update(header.bytes());
+        // The edition decides add-on behaviour, so it is part of the content (retail bytes unchanged).
+        if (resources.nightmares())
+        {
+            Writer edition(32);
+            edition.text("nightmares", 16);
+            fingerprint.update(edition.bytes());
+        }
         std::array<std::uint8_t, 65536> block{};
         for (const auto& mount : resources.mounts())
         {

@@ -23,7 +23,7 @@ namespace OpenBlood2
         // CMSG_LOADWORLD parser. Multiplayer restores remain refused.
         const bool network = network_game_type(request.game_type);
         if ((!local_game_type(request.game_type) && !network) || request.difficulty > 3 ||
-            (network && (request.load_type == LOADTYPE_RESTORESAVE || resources.demo() || resources.nightmares())) ||
+            (network && (request.load_type == LOADTYPE_RESTORESAVE || resources.demo())) ||
             (request.load_type != LOADTYPE_NEW_GAME && request.load_type != LOADTYPE_NEW_LEVEL &&
              request.load_type != LOADTYPE_RESTORESAVE) ||
             !resource_path(request.filename, normalized) || normalized != request.filename ||

@@ -169,8 +169,11 @@ namespace
         a.set_demo(true);
         CHECK(!Net::content_fingerprint(a, second, error));
         a.set_demo(false);
+        // The Nightmares edition plays too; its content never matches the retail set's.
+        Sha256Digest retail{}, nightmares{};
+        CHECK(Net::content_fingerprint(a, retail, error));
         a.set_nightmares(true);
-        CHECK(!Net::content_fingerprint(a, second, error));
+        CHECK(Net::content_fingerprint(a, nightmares, error) && nightmares != retail);
         a.set_nightmares(false);
         Resources mod;
         CHECK(mod.mount(root / "BLOOD2.REZ", error, MountRole::Mod));

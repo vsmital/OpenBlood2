@@ -14,6 +14,7 @@ namespace OpenBlood2
         int bots = 0, bot_skill = 3; // Server-hosted opponents (0..15) and their skill (1..5).
         bool friendly_fire = true, negative_team_frags = true, only_flag_scores = false, use_team_size = false;
         std::vector<std::string> maps, rotation;
+        bool addon = false; // Nightmares edition: worlds_ao/multi_ao/ maps join the retail ones.
         bool load(const Resources&, const Config&, std::string& error);
         unsigned game_type() const;
         std::vector<std::string> mode_maps() const;
