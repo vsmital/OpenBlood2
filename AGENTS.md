@@ -95,7 +95,7 @@ the next-marker retry, and an eye-blocked shot keeps its spread direction. Lot B
 brain (`bot_think.cpp`, tables in `bot_brain.cpp`, `--bot-skill 1..5`) reads only
 the roster, private stats/loadout, the bot snapshot replica, its own sight rays and
 (lot B5) the peer audio stream, hearing only enemy noises a human there would hear;
-skill values come from `bot_skill` defaults or a bounded user `bot_skills.cfg`
+skill values (agility, 2026-12-09, scales fight strafing/running/jumping) come from `bot_skill` defaults or a bounded user `bot_skills.cfg`
 (all or nothing, never refusing a match);
 preserve no wallhacks, weapon data from the original definitions and inputs-only
 output. Lot B4 adds host-page `Bots`/`Bot skill` rows, host pause-menu add/remove

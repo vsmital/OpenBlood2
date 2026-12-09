@@ -266,6 +266,8 @@ namespace OpenBlood2
         std::uint64_t bot_regroups = 0, bot_escort_walks = 0;
         // Item use: medkit activations, thrown remote charges, laid proximity
         // bombs, detonations, and item selections the server refused.
+        // Fight movement (agility): ticks in a fight, moving, strafing, running.
+        std::uint64_t bot_fight_ticks = 0, bot_fight_moves = 0, bot_fight_strafes = 0, bot_fight_runs = 0;
         std::uint64_t bot_medkit_uses = 0, bot_bomb_throws = 0, bot_mines_laid = 0, bot_detonations = 0,
                       bot_item_refusals = 0;
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.

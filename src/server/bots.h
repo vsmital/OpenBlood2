@@ -49,7 +49,8 @@ namespace OpenBlood2
         std::uint64_t seen_tick = 0, acquired_tick = 0;
         bool visible = false, chasing = false, aiming = false;
         float error_yaw = 0, error_pitch = 0;
-        int strafe = 1;
+        int strafe = 1;          // Fight movement: -1/1 strafing, 0 standing (agility),
+        bool fight_run = true;   // and running or walking.
         std::uint64_t next_sight = 0, next_think = 0, next_error = 0, strafe_until = 0, switch_tick = 0;
         std::array<std::uint64_t, 16> empty_until{}; // Weapon slots seen without ammunition.
         // Alternate fire: whether it is used, decided again from this tick on.

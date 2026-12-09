@@ -79,7 +79,7 @@ namespace
         {
             const auto a = bot_skill(level), b = bot_skill(level + 1);
             CHECK(b.reaction < a.reaction && b.aim_error < a.aim_error && b.turn_rate > a.turn_rate &&
-                  b.vision > a.vision && b.awareness > a.awareness);
+                  b.vision > a.vision && b.awareness > a.awareness && b.agility > a.agility);
         }
         CHECK(bot_skill(0).reaction == bot_skill(1).reaction && bot_skill(9).reaction == bot_skill(5).reaction);
         for (const auto& skill : default_bot_skills())

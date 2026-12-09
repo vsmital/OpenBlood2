@@ -13,17 +13,19 @@ namespace OpenBlood2
 {
     const BotSkillTable& default_bot_skills()
     {
-        // Reaction s, aim error rad, turn rad/s, fire cone rad, vision, awareness, hearing.
+        // Reaction s, aim error rad, turn rad/s, fire cone rad, vision, awareness, hearing,
+        // agility. Agility (2026-12-09): easy and fair strafed and ran like
+        // experienced players and were hard to hit; they now mostly stand or walk.
         // Retuned 2026-12-02 after manual play (easy and fair were too sharp) and
         // relaxed again 2026-12-08: easy reacts in about 1.8 s with about 17 degrees
         // of aim noise, turns slowly and sees and hears less; fair sits between it
         // and normal. Normal, hard and expert are unchanged.
         static constexpr BotSkillTable table{{
-            {1.8f, .3f, 2.f, .015f, 1200, .15f, .55f},
-            {1.15f, .17f, 3.2f, .025f, 1800, .3f, .4f},
-            {.5f, .065f, 6.f, .035f, 3000, .65f, .22f},
-            {.3f, .032f, 9.f, .05f, 4000, .85f, .14f},
-            {.2f, .018f, 12.f, .06f, 5000, 1.f, .08f},
+            {1.8f, .3f, 2.f, .015f, 1200, .15f, .55f, .1f},
+            {1.15f, .17f, 3.2f, .025f, 1800, .3f, .4f, .3f},
+            {.5f, .065f, 6.f, .035f, 3000, .65f, .22f, .65f},
+            {.3f, .032f, 9.f, .05f, 4000, .85f, .14f, .85f},
+            {.2f, .018f, 12.f, .06f, 5000, 1.f, .08f, 1.f},
         }};
         return table;
     }
@@ -43,7 +45,7 @@ namespace OpenBlood2
             float BotSkill::*member;
             float low, high;
         };
-        constexpr std::array<SkillField, 7> skill_fields{{
+        constexpr std::array<SkillField, 8> skill_fields{{
             {"reaction", &BotSkill::reaction, .05f, 5},
             {"aim_error", &BotSkill::aim_error, 0, .6f},
             {"turn_rate", &BotSkill::turn_rate, .5f, 30},
@@ -51,6 +53,7 @@ namespace OpenBlood2
             {"vision", &BotSkill::vision, 200, 10000},
             {"awareness", &BotSkill::awareness, 0, 1},
             {"hearing", &BotSkill::hearing, 0, 1},
+            {"agility", &BotSkill::agility, 0, 1},
         }};
         std::string_view trim(std::string_view text)
         {

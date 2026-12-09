@@ -412,8 +412,9 @@ they are tuning kept in `bot_brain.cpp`.
     respawn.
 - **Goals,** decided four times a second:
   1. **Fight:** an enemy in view. Out of the weapon's band, the bot approaches
-     along the graph while aiming. Inside it, it strafes, keeps the range,
-     closes in with melee, backs off inside a splash band and jumps now and then.
+     along the graph while aiming. Inside it, it keeps the range, closes in with
+     melee and backs off inside a splash band; by its agility it strafes, runs
+     and jumps (see Skill).
   2. **Chase:** an enemy seen within six seconds. The bot routes to the last
      seen place and forgets the enemy there. A chase no route reaches (another
      region, or off the graph) drops the target at once, so the bot roams or
@@ -437,22 +438,32 @@ they are tuning kept in `bot_brain.cpp`.
   accepted by the dedicated server, the app CLI and the host page. One level applies
   to every bot of a server.
 
-  | Level | Reaction | Aim error | Turn rate | Fire cone | Vision | Awareness | Hearing |
-  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-  | 1 easy | 1.8 s | 0.3 rad | 2 rad/s | 0.015 rad | 1,200 | 0.15 | 0.55 |
-  | 2 fair | 1.15 s | 0.17 | 3.2 | 0.025 | 1,800 | 0.3 | 0.4 |
-  | 3 normal | 0.5 s | 0.065 | 6 | 0.035 | 3,000 | 0.65 | 0.22 |
-  | 4 hard | 0.3 s | 0.032 | 9 | 0.05 | 4,000 | 0.85 | 0.14 |
-  | 5 expert | 0.2 s | 0.018 | 12 | 0.06 | 5,000 | 1 | 0.08 |
+  | Level | Reaction | Aim error | Turn rate | Fire cone | Vision | Awareness | Hearing | Agility |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 1 easy | 1.8 s | 0.3 rad | 2 rad/s | 0.015 rad | 1,200 | 0.15 | 0.55 | 0.1 |
+  | 2 fair | 1.15 s | 0.17 | 3.2 | 0.025 | 1,800 | 0.3 | 0.4 | 0.3 |
+  | 3 normal | 0.5 s | 0.065 | 6 | 0.035 | 3,000 | 0.65 | 0.22 | 0.65 |
+  | 4 hard | 0.3 s | 0.032 | 9 | 0.05 | 4,000 | 0.85 | 0.14 | 0.85 |
+  | 5 expert | 0.2 s | 0.018 | 12 | 0.06 | 5,000 | 1 | 0.08 | 1 |
 
   Easy, fair and normal were softened on 2026-12-02 after manual play; easy and
   fair were relaxed again on 2026-12-08.
+- **Agility** (2026-12-09, after manual play: easy and fair strafed and ran like
+  experienced players and were hard to hit). In the weapon's band a fighting bot
+  decides, for each interval of `(36..95 ticks) × (2 − agility)`, whether it
+  strafes (probability agility; otherwise it only keeps its range, standing
+  still when in band) and whether it runs (0.2 + 0.8 × agility; otherwise it
+  walks). It jumps with 0.006 × agility per tick. Before, every level strafed and
+  ran all the time. Measured over 90 s, 4 bots on bb_crypt (`bot_fight_ticks`,
+  `bot_fight_moves`, `bot_fight_strafes`, `bot_fight_runs`): strafing 9 / 29 /
+  61 / 86 / 100 % of fight time and running 20 / 53 / 65 / 89 / 100 % of fight
+  moves at levels 1-5.
 - **Tuning file.** A server session reads the optional `bot_skills.cfg` in the
   user directory at start (`config/bot_skills.example.cfg` lists every key and
   the built-in values). Lines are `level.field=value`; missing keys keep the
   built-in value; fields are bounded (reaction 0.05–5 s, aim error 0–0.6 rad,
-  turn rate 0.5–30 rad/s, fire cone 0–0.5 rad, vision 200–10,000, awareness and
-  hearing 0–1). Any invalid line, duplicate or a file over 16 KiB keeps the whole
+  turn rate 0.5–30 rad/s, fire cone 0–0.5 rad, vision 200–10,000, awareness,
+  hearing and agility 0–1). Any invalid line, duplicate or a file over 16 KiB keeps the whole
   built-in table and adds the warning "Bot skills unchanged: …". `bot_skills()`
   and `bot_skills_file` expose the table in use.
 - **Draws.** All draws (strafe, aim noise, jumps, roaming) come from the per-bot

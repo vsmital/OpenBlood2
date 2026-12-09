@@ -947,10 +947,14 @@ namespace OpenBlood2
             mind.objective != BotObjective::Grab &&
             mind.objective != BotObjective::Return)
         {
+            // Agility: the share of intervals a bot strafes (otherwise it only
+            // keeps its range) and runs, and how long it keeps a direction.
             if (ticks_ >= mind.strafe_until)
             {
-                mind.strafe = bot.random() % 2 ? 1 : -1;
-                mind.strafe_until = ticks_ + 36 + bot.random() % 60;
+                const bool strafing = float(bot.random() % 1000) < 1000 * skill.agility;
+                mind.strafe = !strafing ? 0 : bot.random() % 2 ? 1 : -1;
+                mind.fight_run = float(bot.random() % 1000) < 1000 * (.2f + .8f * skill.agility);
+                mind.strafe_until = ticks_ + std::uint64_t(float(36 + bot.random() % 60) * (2 - skill.agility));
             }
             const auto toward = unit_flat(body.position, mind.seen);
             DVector move{toward.z * float(mind.strafe), 0, -toward.x * float(mind.strafe)};
@@ -961,8 +965,15 @@ namespace OpenBlood2
                 move = vector_subtract(move, vector_scale(toward, 1.5f));
             const float length = std::hypot(move.x, move.z);
             if (length > .001f)
+            {
                 drive_bot(bot, vector_scale(move, 1 / length), input);
-            if (body.standing && bot.random() % 1000 < unsigned(6 * skill.awareness))
+                input.run = mind.fight_run;
+                ++bot_fight_moves;
+                bot_fight_strafes += mind.strafe != 0;
+                bot_fight_runs += mind.fight_run;
+            }
+            ++bot_fight_ticks;
+            if (body.standing && bot.random() % 1000 < unsigned(6 * skill.agility))
                 input.jump = true;
         }
         use_bot_items(bot, input, primary, alternate);

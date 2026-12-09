@@ -19,6 +19,7 @@ namespace OpenBlood2
         float vision = 0;      // Units a bot can see an enemy at.
         float awareness = 0;   // 0..1: how readily items are wanted and jumps used.
         float hearing = 1;     // Quietest attenuated loudness (0..1) a bot reacts to.
+        float agility = 1;     // 0..1: how much a fighting bot strafes, runs and jumps.
         bool operator==(const BotSkill&) const = default;
     };
     // Levels 1 (easy) to 5 (expert), in order.
@@ -32,8 +33,8 @@ namespace OpenBlood2
     // Optional tuning file (user directory `bot_skills.cfg`): `#` comments and
     // `level.field=value` lines, for example `1.reaction=1.5`, where field is one of
     // reaction (0.05..5 s), aim_error (0..0.6 rad), turn_rate (0.5..30 rad/s),
-    // fire_cone (0..0.5 rad), vision (200..10000 units), awareness (0..1) and
-    // hearing (0..1). Missing keys keep `table`'s values. All or nothing: an unknown
+    // fire_cone (0..0.5 rad), vision (200..10000 units), awareness (0..1),
+    // hearing (0..1) and agility (0..1). Missing keys keep `table`'s values. All or nothing: an unknown
     // key, a duplicate, a value out of bounds or a file over 16 KiB leaves `table`
     // unchanged and fails. An absent file is not an error (`found` false).
     bool load_bot_skills(const std::filesystem::path&, BotSkillTable& table, bool& found, std::string& error);
