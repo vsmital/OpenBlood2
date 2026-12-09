@@ -268,6 +268,9 @@ namespace OpenBlood2
         // bombs, detonations, and item selections the server refused.
         // Fight movement (agility): ticks in a fight, moving, strafing, running.
         std::uint64_t bot_fight_ticks = 0, bot_fight_moves = 0, bot_fight_strafes = 0, bot_fight_runs = 0;
+        // Mine avoidance: bombs first seen by a bot, ticks steered away from one.
+        // Passes: the guard held a bot in place, so it walked past carefully.
+        std::uint64_t bot_mines_seen = 0, bot_mine_dodges = 0, bot_mine_passes = 0;
         std::uint64_t bot_medkit_uses = 0, bot_bomb_throws = 0, bot_mines_laid = 0, bot_detonations = 0,
                       bot_item_refusals = 0;
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
@@ -483,6 +486,7 @@ namespace OpenBlood2
         ObjectId bot_flag_carrier(DBYTE team) const;
         ObjectId bot_team_leader(const Bot&, DVector& at) const;
         void use_bot_items(Bot&, MovementInput&, bool& primary, bool& alternate);
+        void guard_bot_mines(Bot&, MovementInput&);
         bool bot_sees(const Bot&, ObjectId target, DVector& point) const;
         bool bot_teammate_in_fire(const Bot&, DVector eye, DVector point, const BotWeapon*) const;
         void drive_bot(Bot&, DVector direction, MovementInput&);

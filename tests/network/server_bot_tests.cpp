@@ -6,6 +6,7 @@
 #include "game/original/GameStartPoint.h"
 #include "game/original/PickupObject.h"
 #include "game/original/PlayerObj.h"
+#include "game/original/ProximityBomb.h"
 #include "game/original/Trigger.h"
 #include "game/weapon_messages.h"
 #include "game/original/WeaponDefs.h"
@@ -1088,6 +1089,115 @@ namespace
         std::cout << "Retail bot item use: medkits, remote and proximity bombs passed" << std::endl;
         return true;
     }
+    // Mine avoidance: four skill-4 bots on bb_crypt with an armed proximity bomb
+    // planted on every pickup no player is within 400 units of (again 5 s after
+    // one goes off). Bots that saw a
+    // bomb route around it, skip its pickup and step away from it in fights.
+    bool mines(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 4;
+        rules.bot_skill = 4;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        // The test plants bombs between ticks, as a player's throw would create them.
+        auto& g = const_cast<GameSession&>(session.game());
+        std::vector<DVector> spots;
+        HOBJECT owner = nullptr;
+        for (const auto id : g.objects.snapshot())
+            if (const auto* record = g.objects.get(id); record && record->game)
+            {
+                if (dynamic_cast<const PickupObject*>(record->game.get()))
+                    spots.push_back(record->state.m_Pos);
+                else if (const auto* player = dynamic_cast<const CPlayerObj*>(record->game.get()); player && !owner)
+                    owner = player->m_hObject;
+            }
+        CHECK(!spots.empty() && owner);
+        // One bomb per spot: its handle, and when it may be planted again.
+        std::vector<std::pair<HOBJECT, unsigned>> planted(spots.size(), {nullptr, 0});
+        // Bombs a character set off (detection or touch), not gunfire or splash.
+        std::vector<bool> walked(spots.size()), knew(spots.size());
+        unsigned laid = 0, triggered = 0, walked_into = 0, known_into = 0;
+        for (unsigned i = 0; i < 60 * 120; ++i)
+        {
+            for (std::size_t s = 0; s < spots.size(); ++s)
+            {
+                auto& [bomb, again] = planted[s];
+                if (bomb && !g.server.IsObjectAlive(bomb))
+                {
+                    bomb = nullptr;
+                    again = i + 300;
+                    ++triggered;
+                    walked_into += walked[s];
+                    known_into += walked[s] && knew[s];
+                }
+                else if (const auto* live = bomb ? dynamic_cast<CProximityBomb*>(g.server.HandleToObject(bomb)) : nullptr)
+                {
+                    // Whether the bot that set it off had seen it: the bot whose body
+                    // is where the detected character is.
+                    if (!walked[s] && live->detected)
+                        if (const auto* who = g.objects.get(live->detected))
+                            for (const auto player : session.bot_players())
+                                if (const auto body = session.bot_body(player);
+                                    body && std::hypot(body->position.x - who->state.m_Pos.x,
+                                                       body->position.z - who->state.m_Pos.z) < 40)
+                                    if (const auto* mind = session.bot_mind(player))
+                                        knew[s] = std::any_of(mind->seen_mines.begin(), mind->seen_mines.end(),
+                                                              [&](const auto& mine)
+                                                              { return mine.first == g.objects.get(bomb)->id; });
+                    walked[s] = live->detected || live->hit_character;
+                }
+                if (bomb || i < again)
+                    continue;
+                // Only out of everyone's reach, so it can be seen coming.
+                bool clear = true;
+                for (const auto id : g.objects.snapshot())
+                    if (const auto* record = g.objects.get(id);
+                        record && dynamic_cast<const CPlayerObj*>(record->game.get()))
+                    {
+                        const auto d = vector_subtract(record->state.m_Pos, spots[s]);
+                        clear = clear && vector_dot(d, d) > 400.f * 400.f;
+                    }
+                if (!clear)
+                    continue;
+                ObjectCreateStruct state;
+                state.m_Pos = vector_add(spots[s], {0, 16, 0});
+                legacy_copy(state.m_Name, "Planted mine");
+                auto* created =
+                    dynamic_cast<CProximityBomb*>(g.server.CreateObject(g.server.GetClass("CProximityBomb"), &state));
+                CHECK(created && created->Setup({0, -1, 0}, WEAP_PROXIMITYBOMB, 100, 0, 250, owner));
+                bomb = created->m_hObject;
+                walked[s] = knew[s] = false;
+                ++laid;
+            }
+            CHECK(session.tick(error));
+            for (const auto& warning : session.take_warnings())
+            {
+                error = warning;
+                CHECK(warning.find("Bot") == std::string::npos);
+            }
+        }
+        std::cout << "Mines 120 s: planted " << laid << ", set off " << triggered << " (by a character "
+                  << walked_into << ", by a bot that had seen it " << known_into << "), seen by bots "
+                  << session.bot_mines_seen << ", ticks steered away " << session.bot_mine_dodges
+                  << ", careful passes " << session.bot_mine_passes << std::endl;
+        CHECK(session.bot_mines_seen > 0);
+        // Without sight of the bombs (measured 2026-12-09) bots set off nearly all
+        // of them (171-189 of 194-211 in 120 s); with it, 3-42 of 32-74 (the
+        // match before the planting depends on the navigation worker's timing).
+        CHECK(triggered * 3 < laid * 2);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail bot mine avoidance passed" << std::endl;
+        return true;
+    }
     // Ladders: one bot, brain and roaming off, is sent to the foot of the first
     // ladder on `world` whose shortest route up is its ladder link (or ladder
     // `index` when not negative), then up to the top node and back down, by
@@ -2154,6 +2264,8 @@ int main(int argc, char** argv)
         return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "loadouts")
         return loadouts(argv[2]) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "mines")
+        return mines(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "items")
         return items(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "lift")

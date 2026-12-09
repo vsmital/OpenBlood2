@@ -99,6 +99,21 @@ namespace OpenBlood2
         // Own proximity bombs: where, and until when one not yet in the replica is
         // still expected there (routes avoid them).
         std::vector<std::pair<DVector, std::uint64_t>> mines;
+        // Other proximity and time bombs the bot has seen (its own sight rays),
+        // forgotten once gone from the replica; when it looks again.
+        std::vector<std::pair<ObjectId, DVector>> seen_mines;
+        std::uint64_t next_mine_look = 0;
+        std::uint64_t guard_since = 0;   // Steered away from a bomb since, from guard_from.
+        std::uint64_t careful_until = 0; // Walking past a bomb (guard_bot_mines).
+        DVector guard_from{};
+        // Every bomb the bot knows of (own and seen), in this order.
+        template <class F> void each_mine(F&& f) const
+        {
+            for (const auto& mine : mines)
+                f(mine.first);
+            for (const auto& mine : seen_mines)
+                f(mine.second);
+        }
     };
 
     // One in-process headless client. It owns only client-side state: CMoveMgr

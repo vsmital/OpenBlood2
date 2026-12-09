@@ -696,9 +696,8 @@ binoculars on 2.
   and, in team games, no teammate is within 280 of it.
 - **Proximity bombs** (item 7): dropped with secondary at the body centre beside
   a pickup (within 160 units) on the way elsewhere, moving, with no enemy seen
-  for three seconds, at most three laid and 500 units apart. A bot's routes leave
-  out edges into nodes within 260 units of its own bombs, except one it is still
-  leaving (within 300).
+  for three seconds, at most three laid and 500 units apart. Own bombs are avoided
+  like seen ones (see Mine avoidance).
 - **Counters.** `bot_medkit_uses`, `bot_bomb_throws`, `bot_mines_laid`,
   `bot_detonations`, `bot_item_refusals`.
 - **Not used.** Time bombs (a five-second fuse after sticking), TheEye,
@@ -711,13 +710,54 @@ binoculars on 2.
   of 37-42 deaths in the remote phase and 0-4 of 17-28 in the proximity phase:
   a detonation catches a bot that moved back in, a proximity bomb also detects
   its owner (original rule) and fights move directly, not along the avoiding
-  routes. Bots do not avoid other players' bombs.
+  routes. (Mine avoidance, added the same day, now also turns fight movement away
+  from bombs.)
 - **Server fix found by this test.** A remote charge falling after a character
   contact could start a substep 0.04 inside a player who moved onto it and stop
   the match; bombs now separate from or are held against obstacle objects like
   bounced grenades ([contact overlap](contact_overlap_contracts.md#model-projectile-world-creases)).
 
+
+### Mine avoidance (2026-12-09)
+
+Bots avoid proximity and time bombs they know of: their own and those they saw.
+
+- **Seeing.** Four times a second the brain scans the bot replica for objects
+  with the `c4_prox` or `c4_time` skin within its vision (at most 1,500 units).
+  One a sight ray from the eye reaches, aimed 6 units above it (a floor step
+  must not hide what a player sees), is remembered with its position (at most
+  16) and forgotten once gone from the replica. Bombs out of sight stay unknown:
+  no wallhack.
+- **Routes.** Edges into nodes within 300 units of a known bomb are left out; a
+  bot already that close leaves out only nodes closer than itself, so a route
+  still leads away.
+- **Goals.** A pickup within 250 units of a known bomb is not collected nor
+  chosen as a roaming spot.
+- **Fights.** Within 400 units of a bomb the fight movement adds a push away
+  from it, up to four times the strafe weight.
+- **Guard.** After all steering (routes, direct walks, fights), movement within
+  280 units (3D; the bomb detects within 225, a running bot needs the margin)
+  of a known bomb loses its part toward it and gains a step away, keeping the
+  sideways part and the run choice. A bot held in place for 45 ticks (under 24
+  units of progress), because its route leads past the bomb, walks for two
+  seconds with the guard narrowed to 235 units to slip past.
+- **Counters.** `bot_mines_seen`, `bot_mine_dodges` (ticks steered away),
+  `bot_mine_passes` (careful passes).
+- **Measured** (`network.bot_mines`: 4 skill-4 bots on bb_crypt for 120 s, an
+  armed proximity bomb planted on every pickup no player is within 400 units of,
+  again 5 s after one goes off; the test requires fewer than two thirds set off):
+  without sight bots set off 171-189 of 194-211; with it 3-19 of 32-48 in six
+  parallel runs (23-42 of 54-74 in a loaded suite: the match before the planting
+  depends on the navigation worker's timing), more than half of them by bots
+  reaching a bomb they knew while fighting or airborne. The guard did most of
+  it: routes, goals and the fight push alone still set off 70-104 of 94-138,
+  mostly by idle bots walking direct moves through bombs they knew. A guard
+  reaching only 235 units let 66-98 of 93-127 go off; without the careful pass
+  one bot hovered beside a bomb for two minutes (its route dropped past it).
+
 Preserve:
 - items known only from SMSG_ITEMCHANGED, command ACKs and the replica;
 - the original item commands, run exclusion and throw timing;
 - no item use outside network games (bots exist only there).
+- bombs known only by the bot's own sight rays or its own drops (no wallhack);
+- the movement guard after all steering, inputs only.

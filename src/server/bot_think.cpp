@@ -482,6 +482,49 @@ namespace OpenBlood2
             const auto node = bot_navigation_.nearest(lifted);
             return node != UINT32_MAX ? node : bot_navigation_.nearest(at);
         };
+        // Mines: four times a second, proximity and time bombs within sight range
+        // that a sight ray reaches are remembered; gone ones are forgotten.
+        // Routes (plan_bot_route), item choices and fight movement avoid them.
+        std::erase_if(mind.seen_mines, [&](const auto& mine) { return !bot_world_.get(mine.first); });
+        if (ticks_ >= mind.next_mine_look)
+        {
+            mind.next_mine_look = ticks_ + 15;
+            for (const auto& object : bot_world_.frame().objects)
+            {
+                if (mind.seen_mines.size() >= 16)
+                    break;
+                std::string skin = object.skin;
+                std::transform(skin.begin(), skin.end(), skin.begin(),
+                               [](unsigned char c) { return char(std::tolower(c)); });
+                if ((skin.find("c4_prox") == std::string::npos && skin.find("c4_time") == std::string::npos) ||
+                    flat(eye, object.pose.position) > std::min(skill.vision, 1500.f) ||
+                    std::any_of(mind.seen_mines.begin(), mind.seen_mines.end(),
+                                [&](const auto& mine) { return mine.first == object.id; }) ||
+                    std::any_of(mind.mines.begin(), mind.mines.end(),
+                                [&](const auto& mine) { return flat(mine.first, object.pose.position) < 80; }))
+                    continue;
+                // A bomb lies on the floor: aim a little above it, so small floor
+                // steps do not hide it (a player sees its top).
+                auto top = object.pose.position;
+                top.y += 6;
+                ClientSegmentHit hit;
+                const auto result = bot_collision_.world().intersect(
+                    eye, top, ClientObjectId{bot.movement.setup().owner.world, bot.movement.setup().owner.object}, hit);
+                const DVector at = object.pose.position;
+                if ((object.flags & FLAG_VISIBLE) &&
+                    (result == SegmentResult::Miss || (result == SegmentResult::Hit && hit.object == object.id)))
+                {
+                    mind.seen_mines.emplace_back(object.id, at);
+                    ++bot_mines_seen;
+                }
+            }
+        }
+        const auto mined = [&](DVector at)
+        {
+            bool near = false;
+            mind.each_mine([&](DVector mine) { near = near || flat(mine, at) < 250; });
+            return near;
+        };
         if (mind.target && !mind.visible && ticks_ > mind.seen_tick + 360)
         {
             mind.target = {}; // Forgotten after six unseen seconds.
@@ -751,7 +794,7 @@ namespace OpenBlood2
                 const auto start = bot_navigation_.nearest(body.position);
                 for (const auto& object : bot_world_.frame().objects)
                 {
-                    if (!(object.flags & FLAG_VISIBLE) || object.attached)
+                    if (!(object.flags & FLAG_VISIBLE) || object.attached || mined(object.pose.position))
                         continue;
                     const auto kind = bot_item(object.filename);
                     float value = 0;
@@ -857,7 +900,7 @@ namespace OpenBlood2
                     std::vector<DVector> spots;
                     for (const auto& object : bot_world_.frame().objects)
                         if ((object.flags & FLAG_VISIBLE) && !object.attached &&
-                            bot_item(object.filename).item != BotItem::None)
+                            bot_item(object.filename).item != BotItem::None && !mined(object.pose.position))
                             spots.push_back(object.pose.position);
                     if (!spots.empty())
                     {
@@ -963,6 +1006,19 @@ namespace OpenBlood2
                 move = vector_add(move, vector_scale(toward, 1.5f));
             else if (distance < near)
                 move = vector_subtract(move, vector_scale(toward, 1.5f));
+            // Away from a known bomb within 400 units, harder the closer it is
+            // (stronger than closing in on the enemy from 160 units on).
+            bool dodging = false;
+            mind.each_mine(
+                [&](DVector mine)
+                {
+                    const float apart = flat(body.position, mine);
+                    if (apart >= 400)
+                        return;
+                    move = vector_add(move, vector_scale(unit_flat(mine, body.position), 4 * (400 - apart) / 400));
+                    dodging = true;
+                });
+            bot_mine_dodges += dodging;
             const float length = std::hypot(move.x, move.z);
             if (length > .001f)
             {

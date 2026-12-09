@@ -35,6 +35,10 @@ added on 2026-12-09 ([bot contracts](../../contracts/bot_contracts.md#team-regro
 teams stay closer on bb_bodies, bb_jgrave and bb_bloodkeep, not on bb_crypt.
 Item use followed the same day ([bot contracts](../../contracts/bot_contracts.md#item-use-2026-12-09)):
 medkits, thrown and detonated remote bombs, and proximity bombs laid at pickups.
+Mine avoidance followed ([bot contracts](../../contracts/bot_contracts.md#mine-avoidance-2026-12-09)):
+bots remember the proximity and time bombs they see and keep out of them; in
+`network.bot_mines` they set off 3-42 of 32-74 planted bombs, against 171-189 of
+194-211 blind.
 
 ## Delivered
 

@@ -864,32 +864,92 @@ namespace OpenBlood2
         }
         return graph.nearest(body.position);
     }
+    void ServerSession::guard_bot_mines(Bot& bot, MovementInput& input)
+    {
+        // After every kind of steering (routes, direct walks, fights): within 280
+        // units (3D) of a bomb the bot knows of (it detects within 225; a running bot
+        // needs the margin to turn), movement toward it is turned away from it,
+        // keeping the sideways part.
+        const auto& body = bot.movement.movement().body;
+        // CMoveMgr's frame: front (sin yaw, cos yaw), right (cos yaw, -sin yaw).
+        const float f = float(input.forward) - float(input.backward), r = float(input.right) - float(input.left);
+        DVector move{f * std::sin(bot.yaw) + r * std::cos(bot.yaw), 0, f * std::cos(bot.yaw) - r * std::sin(bot.yaw)};
+        if (move.x == 0 && move.z == 0)
+            return;
+        bool turned = false;
+        const bool careful = ticks_ < bot.mind.careful_until;
+        const float reach = careful ? 235 : 280;
+        bot.mind.each_mine(
+            [&](DVector mine)
+            {
+                DVector toward{mine.x - body.position.x, 0, mine.z - body.position.z};
+                const float apart = std::hypot(toward.x, toward.z), dy = mine.y - body.position.y;
+                if (apart * apart + dy * dy >= reach * reach || apart < .001f)
+                    return;
+                toward = vector_scale(toward, 1 / apart);
+                const float into = vector_dot(move, toward);
+                if (into <= 0)
+                    return;
+                move = vector_subtract(move, vector_scale(toward, into + 1));
+                turned = true;
+            });
+        if (careful)
+            input.run = false;
+        if (!turned)
+        {
+            bot.mind.guard_since = 0;
+            return;
+        }
+        // Turned away for 45 ticks without getting 24 units further: the route or
+        // goal leads past the bomb. For two seconds the bot walks, turning away
+        // only just outside the detection radius, to slip past.
+        if (!bot.mind.guard_since ||
+            std::hypot(body.position.x - bot.mind.guard_from.x, body.position.z - bot.mind.guard_from.z) > 24)
+        {
+            bot.mind.guard_since = ticks_;
+            bot.mind.guard_from = body.position;
+        }
+        else if (ticks_ > bot.mind.guard_since + 45)
+        {
+            bot.mind.careful_until = ticks_ + 120;
+            bot.mind.guard_since = 0;
+            ++bot_mine_passes;
+        }
+        const float length = std::hypot(move.x, move.z);
+        if (length < .001f)
+            return;
+        const bool run = input.run;
+        drive_bot(bot, vector_scale(move, 1 / length), input);
+        input.run = run;
+        ++bot_mine_dodges;
+    }
     bool ServerSession::plan_bot_route(Bot& bot, std::uint32_t goal)
     {
         const auto& body = bot.movement.movement().body;
         const auto start = bot_start_node(bot);
         std::vector<std::uint32_t> path;
-        // The bot's own proximity bombs (detection radius 225): edges into a node
-        // beside one are left out of this bot's routes, except around a bomb the
-        // bot is still leaving.
+        // Bombs the bot knows of (its own and those it saw; detection radius 225):
+        // edges into a node within 300 units of one are left out of this bot's
+        // routes. A bot already that close avoids only nodes closer than itself,
+        // so a route can still lead away.
         std::vector<std::uint32_t> mined;
-        if (!bot.mind.mines.empty())
+        if (!bot.mind.mines.empty() || !bot.mind.seen_mines.empty())
         {
             const auto& nodes = bot_navigation_.nodes();
             std::vector<char> near(nodes.size());
             bool any = false;
-            for (const auto& [at, expected] : bot.mind.mines)
-            {
-                auto away = vector_subtract(body.position, at);
-                if (vector_dot(away, away) < 300.f * 300.f)
-                    continue;
-                for (std::size_t i = 0; i < nodes.size(); ++i)
+            bot.mind.each_mine(
+                [&](DVector at)
                 {
-                    const auto offset = vector_subtract(nodes[i].position, at);
-                    if (vector_dot(offset, offset) < 260.f * 260.f)
-                        any = near[i] = 1;
-                }
-            }
+                    const auto away = vector_subtract(body.position, at);
+                    const float radius = std::min(300.f * 300.f, vector_dot(away, away));
+                    for (std::size_t i = 0; i < nodes.size(); ++i)
+                    {
+                        const auto offset = vector_subtract(nodes[i].position, at);
+                        if (vector_dot(offset, offset) < radius)
+                            any = near[i] = 1;
+                    }
+                });
             const auto& edges = bot_navigation_.edges();
             for (std::uint32_t e = 0; any && e < edges.size(); ++e)
                 if (near[edges[e].to])
@@ -1768,6 +1828,7 @@ namespace OpenBlood2
                 bot_think_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             }
             steer_bot(bot, input);
+            guard_bot_mines(bot, input);
             if (ticks_ <= bot.mind.walk_until)
                 input.run = false; // Walking for an item command (use_bot_items).
         }
