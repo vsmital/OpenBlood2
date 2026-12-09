@@ -480,8 +480,8 @@ See the [implementation report](../implementation/reports/menu_credits.md) and t
 
 ## M9 network entry
 
-On desktop, The Chosen retail data without mods enables Main > BLOODBATH in the
-standard frontend. The hub follows `CMenuBloodBath::Build` with the mounted
+On desktop, The Chosen or Nightmares data, with or without data mods, enables
+Main > BLOODBATH in the standard frontend. The hub follows `CMenuBloodBath::Build` with the mounted
 `interface/mainmenus/bloodbath.pcx` title and the large JOIN GAME, HOST GAME and
 CHARACTER SETUP rows in that order. If the title bitmap is unavailable, the
 menu draws the title in its large bitmap font. The demo opens its original

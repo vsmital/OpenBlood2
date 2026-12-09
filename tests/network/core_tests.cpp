@@ -175,9 +175,12 @@ namespace
         a.set_nightmares(true);
         CHECK(Net::content_fingerprint(a, nightmares, error) && nightmares != retail);
         a.set_nightmares(false);
-        Resources mod;
-        CHECK(mod.mount(root / "BLOOD2.REZ", error, MountRole::Mod));
-        CHECK(!Net::content_fingerprint(mod, second, error));
+        // A data mod (custom maps) is content too: the same archive as a mod is another set.
+        Resources mod, base;
+        Sha256Digest as_mod{}, as_base{};
+        CHECK(mod.mount(root / "BLOOD2.REZ", error, MountRole::Mod) && base.mount(root / "BLOOD2.REZ", error));
+        CHECK(Net::content_fingerprint(mod, as_mod, error) && Net::content_fingerprint(base, as_base, error) &&
+              as_mod != as_base);
         return true;
     }
 } // namespace

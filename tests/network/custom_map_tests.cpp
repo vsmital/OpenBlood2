@@ -1,11 +1,18 @@
-// Nightmares multiplayer: the add-on's worlds_ao/multi_ao/ Bloodbath maps on a Nightmares
-// server, joined by a Nightmares client; a retail client is refused for its edition and a
-// retail server cannot select the add-on maps. Bots play every add-on map.
+// Custom multiplayer maps. Nightmares: the add-on's worlds_ao/multi_ao/ Bloodbath maps on a
+// Nightmares server, joined by a Nightmares client; a retail client is refused for its edition
+// and a retail server cannot select the add-on maps. Bots play every add-on map. Data mods: a
+// generated REZ adds a worlds/multi/ map that a server with the mod plays, a client with the
+// same mod joins and a client without it is refused for its content.
+#include "../resource_fixture.h"
+#include "app/multiplayer_setup.h"
 #include "client/network_client.h"
 #include "game/game_settings.h"
 #include "server/network.h"
 #include "server/session.h"
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 using namespace OpenBlood2;
 using namespace OpenBlood2::Net;
@@ -140,6 +147,116 @@ namespace
         std::cout << "Bots on every Nightmares Bloodbath map passed\n";
         return true;
     }
+    // A data-only mod archive holding `bytes` as worlds/multi/<name>.dat.
+    bool write_mod(const std::filesystem::path& file, const std::string& name, const std::vector<std::uint8_t>& bytes)
+    {
+        test_resource::Directory dir;
+        dir.children["worlds"].children["multi"].files[name + ".dat"] = bytes;
+        test_resource::Writer archive;
+        archive.b.resize(168);
+        archive.b[0] = archive.b[62] = archive.b[124] = 13;
+        archive.b[1] = archive.b[63] = archive.b[125] = 10;
+        archive.b[126] = 26;
+        archive.patch(127, 1);
+        const auto [offset, size] = test_resource::write_dir(archive, dir);
+        archive.patch(131, offset);
+        archive.patch(135, size);
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(), ec);
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(archive.b.data()), static_cast<std::streamsize>(archive.b.size()));
+        return !ec && out.good();
+    }
+    bool mods(const char* data, const char* scratch)
+    {
+        std::string error;
+        Config retail;
+        retail.data_dir = path_from_utf8(data);
+        // The custom map is a renamed copy of a retail one; a second mod differs in one byte.
+        std::vector<std::uint8_t> crypt;
+        {
+            Resources base;
+            CHECK(base.mount_game(retail, error) && base.read("worlds/multi/bb_crypt.dat", crypt, error));
+        }
+        const auto directory = std::filesystem::absolute(path_from_utf8(scratch));
+        const auto mod = directory / "custom_maps.rez", other = directory / "other_maps.rez";
+        CHECK(write_mod(mod, "bb_modcrypt", crypt));
+        auto changed = crypt;
+        changed.back() ^= 1;
+        CHECK(write_mod(other, "bb_modcrypt", changed));
+        Config modded = retail, different = retail;
+        modded.overlays = {mod};
+        different.overlays = {other};
+        // The host page lists the mod's map beside the retail ones.
+        {
+            Resources resources;
+            CHECK(resources.mount_game(modded, error));
+            MultiplayerSetup setup;
+            CHECK(setup.load(resources, modded, error));
+            const auto maps = setup.mode_maps();
+            CHECK(std::find(maps.begin(), maps.end(), "worlds/multi/bb_modcrypt.dat") != maps.end() &&
+                  std::find(maps.begin(), maps.end(), "worlds/multi/bb_crypt.dat") != maps.end());
+        }
+        MultiplayerRules rules;
+        rules.end = MatchEnd::Never;
+        {
+            ServerSession missing;
+            CHECK(!missing.start(retail, "multi/bb_modcrypt", GAMETYPE_BLOODBATH, error, rules));
+            error.clear();
+        }
+        rules.bots = 2;
+        ServerSession session;
+        CHECK(session.start(modded, "multi/bb_modcrypt", GAMETYPE_BLOODBATH, error, rules));
+        CHECK(session.game().world_path == "worlds/multi/bb_modcrypt.dat");
+        ServerNetwork network(session);
+        network.lan_discovery = false;
+        CHECK(network.listen("127.0.0.1", 0, unsigned(max_players), error));
+        NetworkClient with_mod, without, other_mod;
+        JoinProfile profile;
+        CHECK(with_mod.prepare(modded, error) && without.prepare(retail, error) && other_mod.prepare(different, error));
+        auto now = NetworkClient::Clock::now();
+        profile.name = "Modded";
+        CHECK(with_mod.connect("127.0.0.1", network.port(), profile, now, error));
+        profile.name = "Plain";
+        CHECK(without.connect("127.0.0.1", network.port(), profile, now, error));
+        profile.name = "Other";
+        CHECK(other_mod.connect("127.0.0.1", network.port(), profile, now, error));
+        const auto closed = [](const NetworkClient& c) { return c.phase() == NetworkClient::Phase::Closed; };
+        bool joined = false;
+        for (unsigned tick = 0; tick < 1800 && !(joined && closed(without) && closed(other_mod)); ++tick)
+        {
+            now += std::chrono::microseconds(16667);
+            CHECK(session.tick(error) && network.pump(now, error));
+            CHECK(with_mod.update(now, {}, true, error) && !closed(with_mod));
+            for (auto* refused : {&without, &other_mod})
+                if (!closed(*refused))
+                    CHECK(refused->update(now, {}, true, error));
+            joined = joined || with_mod.ready();
+        }
+        const auto content = reject_text(std::uint32_t(Reject::Content));
+        CHECK(joined && with_mod.offer().path == "worlds/multi/bb_modcrypt.dat");
+        CHECK(closed(without) && without.reason() == content && closed(other_mod) && other_mod.reason() == content);
+        CHECK(session.player_count() == 3 && session.bot_count() == 2);
+        // Bots route on the mod map like any other.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+        {
+            now += std::chrono::microseconds(16667);
+            CHECK(session.tick(error) && network.pump(now, error) && with_mod.update(now, {}, true, error));
+        }
+        for (unsigned i = 0; i < 60 * 20; ++i)
+        {
+            now += std::chrono::microseconds(16667);
+            CHECK(session.tick(error) && network.pump(now, error) && with_mod.update(now, {}, true, error));
+        }
+        CHECK(session.bot_navigation_builds == 1 && session.bot_routes > 0 && session.bot_failures == 0 &&
+              session.movement_failures == 0);
+        CHECK(with_mod.disconnect(now));
+        CHECK(network.close());
+        std::cout << "Mod map bb_modcrypt: listed for hosting, played by a modded server with bots, joined by a "
+                     "client with the same mod; clients without it or with a different mod refused for content\n";
+        return true;
+    }
 } // namespace
 int main(int argc, char** argv)
 {
@@ -150,5 +267,7 @@ int main(int argc, char** argv)
         return join(argv[2]) ? 0 : 1;
     if (argc == 3 && mode == "bots")
         return bots(argv[2]) ? 0 : 1;
+    if (argc == 4 && mode == "mods")
+        return mods(argv[2], argv[3]) ? 0 : 1;
     return 1;
 }

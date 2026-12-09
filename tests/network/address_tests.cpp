@@ -33,6 +33,15 @@ int main()
     const std::array<std::string_view, 2> connect{"--connect", "localhost:27888"};
     options = {};
     CHECK(parse_options(connect, options, error) && options.connect_address == "localhost:27888");
+    // The Nightmares edition and data mods (custom maps) host and join like retail.
+#ifdef _WIN32
+    const std::string_view mod = "C:/mods/maps.rez";
+#else
+    const std::string_view mod = "/mods/maps.rez";
+#endif
+    const std::array<std::string_view, 5> modded{"--host", "multi/bb_custom", "--nightmares", "--rez", mod};
+    options = {};
+    CHECK(parse_options(modded, options, error) && options.nightmares && options.overlays.size() == 1);
     for (const auto& args : {std::vector<std::string_view>{"--connect", "host", "--host", "world"},
                              {"--host", "world", "--demo"},
                              {"--host", "world", "--view-world"},

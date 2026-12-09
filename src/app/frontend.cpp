@@ -379,7 +379,7 @@ namespace OpenBlood2
 #if SDL_PLATFORM_ANDROID || SDL_PLATFORM_IOS
             menu.multiplayer = false;
 #else
-            menu.multiplayer = !xr_mode && !config.demo && config.overlays.empty();
+            menu.multiplayer = !xr_mode && !config.demo;
 #endif
             menu.setup = true;
             menu.settings = preferences.settings;

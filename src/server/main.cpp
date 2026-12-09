@@ -40,6 +40,8 @@ int main(int argc, char** argv)
                       << "  --nightmares     Mount the Nightmares add-on (BLOOD2NM.REZ); clients need it too\n"
                       << "  --world NAME     multi/bb_* or multi/ctf_* map; with --nightmares also\n"
                       << "                   worlds_ao/multi_ao/bb_* (techno, sewers, dungeon, grayskull)\n"
+                      << "  --rez PATH       Mount a data-only mod archive (absolute path, in order, up to 24);\n"
+                      << "                   its worlds/multi/ maps become playable, clients need the same mods\n"
                       << "  --mode MODE      bloodbath, team or ctf\n"
                       << "  --end RULE       frags (default), time, either, never\n"
                       << "  --frag-limit N   Default 25; zero is immediate (Bloodbath needs a player)\n"
@@ -81,6 +83,13 @@ int main(int argc, char** argv)
             options.data_dir = path_from_utf8(value);
         else if (arg == "--world")
             world = value;
+        else if (arg == "--rez")
+        {
+            const auto path = path_from_utf8(value);
+            valid = path.is_absolute() && options.overlays.size() < 24;
+            if (valid)
+                options.overlays.push_back(path);
+        }
         else if (arg == "--bind")
             address = value;
         else if (arg == "--port")

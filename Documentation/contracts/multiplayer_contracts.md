@@ -25,7 +25,7 @@ locked, the log sink is locked, and the client's cosmetic sound ids are atomic.
 Preserve these boundaries; any new frontend access to the session goes through
 `HostThread`.
 
-No retail wire compatibility, downloads, mods,
+No retail wire compatibility, downloads (mods must already be installed on both sides),
 demo, Soccer, add-on player characters, cooperative campaign, spectator role, multiplayer saves,
 master server, relay/NAT traversal or host migration is introduced.
 
@@ -1907,7 +1907,26 @@ other edition (`Reject::Edition`) before comparing content. The content fingerpr
 an edition tag only for Nightmares, so retail fingerprints are unchanged and a Nightmares
 set never matches a retail one even over the same archives. A retail server refuses an
 add-on map name. World preparation accepts network requests in the Nightmares edition;
-demo data, data mods and multiplayer restores stay refused. Players keep the four Chosen
+demo data and multiplayer restores stay refused. Players keep the four Chosen
 characters: the add-on characters, Soccer/Toe Tag and the add-on `_AO` server strings are
 later lots (N10). Bots need no per-map data and play every add-on map
 (`network.nightmares_bots`).
+
+## Custom maps from data mods (2026-12-09)
+
+Data-only REZ mods (the setup screen's mod list, `--rez PATH` on `blood2` and on
+`blood2-server`) are allowed in multiplayer, with the retail or the Nightmares edition.
+Their maps follow the same `multiplayer_map_path` rule: a lowercase `bb_`/`ctf_` DAT under
+`worlds/multi/` (letters, digits, `_`, `-`) is listed on the host page, accepted by the
+server rotation and offered to joining clients; a mod may also replace a retail map at the
+same path. Mod mounting keeps its existing checks (absolute `.rez`, at most 24, no game
+code; a resource-only `cres.dll` is read, never executed).
+
+Nothing is downloaded: the content fingerprint hashes every mounted archive in mount order,
+the mods included (their descriptors carry a mod tag, so the base archives keep their
+retail bytes), so a client joins only with the same mods in the same order and is
+otherwise refused for content (`Reject::Content`). A map that uses classes the server does
+not support is refused when it loads, naming the classes, like any other world. Bots need
+no per-map data (`network.mod_maps` plays a generated mod map with two bots, a client with
+the mod joining and clients without it, or with a different mod, refused).
+

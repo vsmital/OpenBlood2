@@ -12,9 +12,9 @@ namespace OpenBlood2
         maps.clear();
         rotation.clear();
         map = 0;
-        if (config.demo || !config.overlays.empty())
+        if (config.demo)
         {
-            error = "Multiplayer requires The Chosen or Nightmares data without mods.";
+            error = "Multiplayer requires The Chosen or Nightmares data.";
             return false;
         }
         addon = config.nightmares;

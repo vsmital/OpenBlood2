@@ -28,10 +28,9 @@ namespace OpenBlood2
                               const MultiplayerRules& rules)
     {
         error.clear();
-        if (started_ || !network_game_type(mode) || !rules.valid() || config.demo || !config.overlays.empty())
+        if (started_ || !network_game_type(mode) || !rules.valid() || config.demo)
         {
-            error = "Dedicated startup requires a fresh retail or Nightmares multiplayer session with valid rules "
-                    "and no mods";
+            error = "Dedicated startup requires a fresh retail or Nightmares multiplayer session with valid rules";
             return false;
         }
         rotation_.clear();

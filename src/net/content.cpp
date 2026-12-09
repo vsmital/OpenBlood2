@@ -27,13 +27,10 @@ namespace OpenBlood2::Net
             fingerprint.update(edition.bytes());
         }
         std::array<std::uint8_t, 65536> block{};
+        // Every archive in mount order: the edition's base archives, then the data-only mods
+        // (custom maps), which must therefore match in content and order on both sides.
         for (const auto& mount : resources.mounts())
         {
-            if (mount.role != MountRole::Base)
-            {
-                error = "Multiplayer data mods are not supported";
-                return false;
-            }
             std::error_code ec;
             const auto before = std::filesystem::last_write_time(mount.path, ec);
             if (ec)
@@ -79,6 +76,8 @@ namespace OpenBlood2::Net
             descriptor.text(name, 255);
             descriptor.u64(size);
             descriptor.raw(digest.finish());
+            if (mount.role == MountRole::Mod)
+                descriptor.text("mod", 8); // Base descriptors keep their retail bytes.
             if (!descriptor.good())
             {
                 error = "Archive name exceeds fingerprint bounds";

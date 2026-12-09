@@ -422,12 +422,12 @@ namespace OpenBlood2
         const bool network = !options.host_world.empty() || !options.connect_address.empty();
         if ((explicit_match && options.host_world.empty()) || (explicit_team && !network) ||
             (!options.host_world.empty() && !options.connect_address.empty()) || (explicit_network_port && !network) ||
-            (network && (explicit_world || options.demo || options.nightmares || !options.overlays.empty() ||
+            (network && (explicit_world || options.demo ||
                          options.xr_world || options.xr_test || options.bench || options.menu_smoke ||
                          options.startup_smoke || options.demo_smoke || options.view_world || options.inspect_world ||
                          options.start_game || options.check_data || options.gpu_smoke || options.world_smoke)))
         {
-            error = "Choose one retail desktop --host or --connect session, separate from solo diagnostics";
+            error = "Choose one desktop --host or --connect session, separate from solo diagnostics";
             return false;
         }
         if (options.menu_smoke &&
