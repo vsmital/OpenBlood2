@@ -1096,7 +1096,8 @@ the server step from 5.5 to 4.3 ms per tick, with unchanged results.
 A clean 10-minute host match then held 60 fps with the server at about 5.3 ms
 per frame and no growth. Scene cost rises from 3.5 to about 4.3 ms while the
 bounded original pools fill (ballistic marks reuse the oldest of 300; blood
-splats stop at 256, after about 30 seconds of combat, because the original
-shared SFX-list eviction is still not ported) and then stays flat. The host
+splats then stopped at 256 after about 30 seconds of combat; since 2026-12-09
+they follow the original list eviction, at most 80 live plus 50 shrinking) and
+then stays flat. The host
 logs `Network performance` every 30 s (fps, worst frame, server/client/scene
 milliseconds per frame).

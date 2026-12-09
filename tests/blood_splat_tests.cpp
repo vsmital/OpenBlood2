@@ -3,8 +3,10 @@
 #include "game/original/AI_Mgr.h"
 #include "game/original/ClientSplatFX.h"
 #include "game/original/Corpse.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 using namespace OpenBlood2;
 #define CHECK(x)                                                                                                       \
     do                                                                                                                 \
@@ -146,14 +148,47 @@ namespace
         CHECK(effects.publish(s, "growth", store, 0, error) && !error.empty());
         s = {};
         CHECK(!effects.publish(s, std::string(101, 'x'), store, 0, error) && !error.empty());
-        for (unsigned i = 0; i < 256; ++i)
+        const auto live = BloodSplats::live_limit, terminating = BloodSplats::terminating_limit;
+        const auto count = [&](bool shrinking)
+        {
+            return std::size_t(std::count_if(effects.active.begin(), effects.active.end(),
+                                             [&](const auto& e) { return e.terminating == shrinking; }));
+        };
+        std::vector<std::uint64_t> ids;
+        for (unsigned i = 0; i < live; ++i)
         {
             s.position = {float(i) * 30, 0, 0};
             CHECK(effects.publish(s, "capacity", store, 0, error) && error.empty());
+            ids.push_back(effects.reports.back().effect);
         }
-        s.position.x += 30;
-        CHECK(effects.publish(s, "overflow", store, 0, error) && !error.empty() && effects.active.size() == 256 &&
+        CHECK(effects.active.size() == live && !effects.evicted && count(true) == 0);
+        // A full list 5 replaces its oldest splat, which Term() keeps alive and shrinking.
+        s.position = {float(live) * 30, 0, 0};
+        CHECK(effects.publish(s, "evict", store, 0, error) && error.empty() && effects.evicted == 1);
+        CHECK(effects.active.size() == live + 1 && count(false) == live && count(true) == 1);
+        const auto first = std::find_if(effects.active.begin(), effects.active.end(),
+                                        [&](const auto& e) { return e.id == ids.front(); });
+        CHECK(first != effects.active.end() && first->terminating && first->shrinking && first->grow_time == 0);
+        // Fill the terminating list; one more evicted splat deletes its oldest member.
+        for (unsigned i = 1; i < terminating; ++i)
+        {
+            s.position = {float(live + i) * 30, 0, 0};
+            CHECK(effects.publish(s, "evict", store, 0, error) && error.empty());
+        }
+        CHECK(count(false) == live && count(true) == terminating && !effects.dropped);
+        s.position = {float(live + terminating) * 30, 0, 0};
+        CHECK(effects.publish(s, "drop", store, 0, error) && error.empty() && effects.dropped == 1);
+        CHECK(count(false) == live && count(true) == terminating && effects.failed == 5 &&
+              std::none_of(effects.active.begin(), effects.active.end(),
+                           [&](const auto& e) { return e.id == ids.front(); }) &&
               effects.reports.size() == 64);
+        // The original region reuse still scans terminating splats before any eviction.
+        const auto started = effects.started;
+        // (the splat at x=40*30 is terminating: ten new neighbours plus it make eleven).
+        s.position = {40 * 30, 0, 0};
+        for (unsigned i = 0; i < 11; ++i)
+            CHECK(effects.publish(s, "region", store, 0, error) && error.empty());
+        CHECK(effects.started == started + 10 && effects.reused == 1);
         CHECK(!effects.advance(-1) && effects.active.empty() && !effects.update_error.empty());
         return true;
     }

@@ -60,9 +60,7 @@ invented; a finished pool persists.
 Term sets shrinking and resets the clock, returning false to keep the effect
 alive. Shrink callbacks first test clock >= 5; otherwise they multiply each axis
 by Random(1 - growth * capped_delta * 30, 1), write alpha from the previous clock,
-and add the **uncapped** frame duration. The tested explicit termination API does
-not implement the original shared SFX-list eviction policy. World unload releases
-immediately. The existing 1-ms CSpecialFX callback policy and independent SPR
+and add the **uncapped** frame duration. World unload releases immediately. The existing 1-ms CSpecialFX callback policy and independent SPR
 animation clock apply.
 
 ## Bounds, rendering and inspection
@@ -72,9 +70,26 @@ Positions/scales obey finite engine bounds; descriptor scale is [0,1000], growth
 source label <=100 bytes. Reversed/nonfinite or >60-second update intervals fail.
 These bounds cover the selected original caller and prevent negative shrink or
 unbounded arithmetic. Failed descriptors are not retained as unbounded strings.
-At most 256 active sprites and 64 request reports exist; capacity exhaustion is
-explicit, never invented eviction. IDs survive clear/reload. Reuse is checked
-before capacity, but descriptor validation always precedes mutation. Update errors
+At most 64 request reports exist. IDs survive clear/reload. Reuse is checked
+before eviction, but descriptor validation always precedes mutation.
+
+## List eviction (2026-12-09)
+
+Splats follow the original CSFXMgr lists (`ClientShellDLL/SFXMgr.cpp`,
+`SpecialFXList.cpp`). A new splat joins dynamic list 5, which holds 80 effects;
+when it is full, `CSpecialFXList::Add` replaces its oldest member (the earliest
+still added, since every Add ages occupied slots) and `AddDynamicSpecialFX` calls
+`Term()`. A splat's Term returns false, so it moves to the terminating list
+(`STATIC_LIST_SIZE` 50) and shrinks away over five seconds; a full terminating list
+deletes its own oldest member outright. Evicted splats stay in the region scan
+(`m_BloodSplatList`) until they are deleted. `evicted` and `dropped` count both
+steps; a region reuse creates nothing and evicts nothing. So at most 130 splats
+live at once, and a long match keeps fresh blood instead of refusing it.
+
+Adaptation: in the source, list 5 also holds gibs and blood trails, and the
+terminating list is shared by every dynamic effect type. Here both bounds count
+splats only, because those effects live in their own bounded pools; splats are
+never evicted by another effect's arrival. Update errors
 remain visible and fail the session step.
 
 The shared pass uses actual external SPR/DTX frames, original surface rotation,
@@ -84,8 +99,8 @@ selection or commercial asset is changed. Snapshots/inspection never advance
 clocks. The Sprites tab shows created/reused/failed counts, original timing,
 position/scale, resource/frame and prepared-quad errors, including with hidden UI.
 
-Blood-spurt particles, gib impact callers, generic/recursive gib templates, global
-SFX-list eviction, complete save/restore and the remaining required M2 services
+Blood-spurt particles, gib impact callers, generic/recursive gib templates, the
+other effect types' list eviction, complete save/restore and the remaining required M2 services
 remain unavailable. This increment does not claim complete combat or M2 acceptance.
 
 The [blood-spurt continuation](blood_spurt_contracts.md) extends the selected original weapon/fragment/limb callers and impact splats. Earlier blanket omissions are historical; separate flesh sparks, generic debris and M2 remain incomplete.

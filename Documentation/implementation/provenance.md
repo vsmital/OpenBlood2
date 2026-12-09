@@ -1389,7 +1389,7 @@ record original guards, cadence, phase quirks and the checked cursor/link repair
 No reference source, dependency, shader or commercial asset is modified.
 
 
-The [original blood-pool continuation](reports/m2_blood_splats.md) connects CClientSplatFX/CBloodSplatFX with corpse ground-hit publication, persistent oriented sprites and inspection. Read [source hashes](sources/m2_blood_splat_sources.json) and [contracts](../contracts/blood_splat_contracts.md). Preserve eleven-existing-neighbor reuse, nearest-prefix/tie order, state-preserving relocation, delta-squared growth, uncapped Term clocks and detached lifetime. Blood spurts/gib impact callers, shared-list eviction and the actual M2 gate remain incomplete.
+The [original blood-pool continuation](reports/m2_blood_splats.md) connects CClientSplatFX/CBloodSplatFX with corpse ground-hit publication, persistent oriented sprites and inspection. Read [source hashes](sources/m2_blood_splat_sources.json) and [contracts](../contracts/blood_splat_contracts.md). Preserve eleven-existing-neighbor reuse, nearest-prefix/tie order, state-preserving relocation, delta-squared growth, uncapped Term clocks and detached lifetime. Blood spurts/gib impact callers and the actual M2 gate remain incomplete. Splat list eviction (2026-12-09) follows the original `ClientShellDLL/SFXMgr.cpp` list 5 size (80), `STATIC_LIST_SIZE` terminating list (50), `AddDynamicSpecialFX` and `CSpecialFXList::Add` oldest-slot replacement, read from the public Blood 2 source tree; no code was copied.
 
 ## Original weapon impact sparks
 

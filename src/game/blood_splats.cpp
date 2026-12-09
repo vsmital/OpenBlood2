@@ -50,12 +50,14 @@ namespace OpenBlood2
             }
             if (!report.reused)
             {
-                if (active.size() >= 256 || next_id_ == UINT64_MAX)
-                    report.error = "Blood splat capacity exhausted";
+                if (next_id_ == UINT64_MAX || next_added_ == UINT64_MAX)
+                    report.error = "Blood splat identity exhausted";
                 else if (effect.CreateObject(store, now, random_, report.error))
                 {
                     effect.id = report.effect = next_id_++;
                     effect.event = report.id;
+                    effect.added = next_added_++;
+                    evict_oldest();
                     active.push_back(std::move(effect));
                     ++started;
                 }
@@ -69,6 +71,39 @@ namespace OpenBlood2
             reports.erase(reports.begin());
         reports.push_back(std::move(report));
         return event; // Retained request, not an unconditional successful service.
+    }
+    void BloodSplats::evict_oldest()
+    {
+        // CSpecialFXList::Add on a full list replaces its oldest member (every Add
+        // ages the occupied slots, so the oldest is the earliest one still added).
+        // AddDynamicSpecialFX then calls Term(): a splat returns false and moves to
+        // the terminating list, shrinking away; a full terminating list deletes its
+        // own oldest member outright.
+        const auto oldest = [&](bool terminating)
+        {
+            auto found = active.end();
+            for (auto it = active.begin(); it != active.end(); ++it)
+                if (it->terminating == terminating && (found == active.end() || it->added < found->added))
+                    found = it;
+            return found;
+        };
+        const auto members = [&](bool terminating)
+        {
+            return std::size_t(std::count_if(active.begin(), active.end(),
+                                             [&](const auto& e) { return e.terminating == terminating; }));
+        };
+        if (members(false) < live_limit)
+            return;
+        auto replaced = oldest(false);
+        ++evicted;
+        replaced->Term(); // Always false for a splat: it stays, shrinking.
+        replaced->terminating = true;
+        replaced->added = next_added_++;
+        if (members(true) > terminating_limit)
+        {
+            active.erase(oldest(true));
+            ++dropped;
+        }
     }
     bool BloodSplats::advance(double now)
     {

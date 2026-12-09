@@ -21,6 +21,10 @@ class CBloodSplatFX
     bool shrinking = false;
     double last_time = 0, next_update = 0;
     std::uint64_t id = 0, event = 0, updates = 0;
+    // CSFXMgr membership (port bookkeeping): dynamic list 5, or the terminating list
+    // once evicted; `added` orders entries by insertion into their current list.
+    bool terminating = false;
+    std::uint64_t added = 0;
     std::string resource, error;
 
   private:
