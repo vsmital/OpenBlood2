@@ -260,18 +260,23 @@ namespace OpenBlood2
         range.count = std::uint32_t(order.size() * 6);
         range.name = entry.frame_path;
         range.batches.push_back({range.first, range.count, found->index});
-        mesh.vertices.reserve(mesh.vertices.size() + range.count);
+        // Inline element-wise arithmetic (presentation_math.h: the same values as
+        // vector_add/vector_subtract) written straight into the grown mesh.
+        const auto base = mesh.vertices.size();
+        mesh.vertices.resize(base + range.count);
+        auto* out = mesh.vertices.data() + base;
         for (const auto& [depth, i] : order)
         {
             (void)depth;
+            namespace pm = presentation; // SpriteView::add would hide an unqualified add.
             const auto& p = particles[i];
-            const auto at = vector_subtract(vector_add(origin, p.position), centre);
-            const WorldVertex corners[] = {{vector_add(vector_subtract(at, right), up), p.color, {0, 0}},
-                                           {vector_add(vector_add(at, right), up), p.color, {1, 0}},
-                                           {vector_subtract(vector_add(at, right), up), p.color, {1, 1}},
-                                           {vector_subtract(vector_subtract(at, right), up), p.color, {0, 1}}};
+            const auto at = pm::subtract(pm::add(origin, p.position), centre);
+            const WorldVertex corners[] = {{pm::add(pm::subtract(at, right), up), p.color, {0, 0}},
+                                           {pm::add(pm::add(at, right), up), p.color, {1, 0}},
+                                           {pm::subtract(pm::add(at, right), up), p.color, {1, 1}},
+                                           {pm::subtract(pm::subtract(at, right), up), p.color, {0, 1}}};
             for (auto index : {0, 1, 2, 0, 2, 3})
-                mesh.vertices.push_back(corners[index]);
+                *out++ = corners[index];
         }
         bound_range(mesh.vertices, range);
         entry.range = static_cast<std::uint32_t>(mesh.ranges.size());

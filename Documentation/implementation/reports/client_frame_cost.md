@@ -138,4 +138,20 @@ counts, 60 Hz ticking on its own, the refusal message and handing the session
 back after `stop`. The full suite passed except `network.ctf_capture_processes`
 under `-j 6` load, which passes serially.
 
-What remains is client rendering preparation, the same in both cases.
+Particle systems now build their corners with the inline element-wise helpers
+(`presentation::add`/`subtract`, same values as `vector_add`/`vector_subtract`)
+straight into the grown mesh: 8.3 % to 7.2 % of the client thread.
+
+The downloads are Release builds, which inline what `dev` does not. Release,
+same setup:
+
+| Setup | `dev` | Release |
+| --- | ---: | ---: |
+| Joined to a dedicated server | 186-230 fps | 260 fps |
+| In-game host | 276 fps | 386 fps |
+
+What remains is client rendering preparation, the same in both cases. The
+largest item, model lighting, resamples every moving model each frame because a
+sample is reused only at an unchanged centre; reusing it within a small
+movement would change the rendered light slightly and is left to a lighting
+decision.

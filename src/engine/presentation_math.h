@@ -13,6 +13,10 @@ namespace OpenBlood2::presentation
     {
         return {a.x + b.x, a.y + b.y, a.z + b.z};
     }
+    inline DVector subtract(DVector a, DVector b)
+    {
+        return {a.x - b.x, a.y - b.y, a.z - b.z};
+    }
     inline DVector scale(DVector a, float s)
     {
         return {a.x * s, a.y * s, a.z * s};
