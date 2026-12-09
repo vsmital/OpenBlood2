@@ -19,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -974,6 +975,117 @@ namespace
         CHECK(ok);
         CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
         std::cout << "Retail bot alternate fire: every chosen alternate fired by the server passed\n";
+        return true;
+    }
+    // Item use: four skill-5 bots on bb_crypt are given, in turn, a medkit
+    // while wounded, remote bombs and proximity bombs; they must use each by
+    // commands and weapon frames only (medkit charges spent, charges thrown and
+    // detonated, bombs laid).
+    bool items(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 4;
+        rules.bot_skill = 5;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+        while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+            CHECK(session.tick(error));
+        CHECK(session.bot_navigation_builds == 1);
+        const auto living = [&]
+        {
+            std::vector<CPlayerObj*> players;
+            for (const auto id : session.game().objects.snapshot())
+                if (auto* record = session.game().objects.get(id))
+                    if (auto* player = dynamic_cast<CPlayerObj*>(record->game.get());
+                        player && !player->m_damage.IsDead())
+                        players.push_back(player);
+            return players;
+        };
+        // Deaths, and those the original damage record gives to the player itself
+        // (its own bombs), over each phase.
+        std::map<std::uint64_t, bool> dead; // By object slot and generation.
+        unsigned deaths = 0, self_deaths = 0;
+        const auto run = [&](unsigned seconds, const std::function<void()>& every)
+        {
+            deaths = self_deaths = 0;
+            for (unsigned i = 0; i < 60 * seconds; ++i)
+            {
+                if (i % 120 == 0)
+                    every();
+                CHECK(session.tick(error));
+                for (const auto& warning : session.take_warnings())
+                {
+                    error = warning;
+                    CHECK(warning.find("Bot") == std::string::npos);
+                }
+                for (const auto id : session.game().objects.snapshot())
+                    if (const auto* record = session.game().objects.get(id);
+                        const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr)
+                    {
+                        const bool now = player->m_damage.IsDead();
+                        auto& was = dead[(std::uint64_t(id.slot) << 32) | id.generation];
+                        if (now && !was)
+                        {
+                            ++deaths;
+                            self_deaths += player->m_damage.last_damage.attacker == player->m_hObject;
+                        }
+                        was = now;
+                    }
+            }
+            return true;
+        };
+        // Medkit: wounded to 30 with a full medkit; charges spent are real uses.
+        unsigned spent = 0;
+        CHECK(run(40,
+                  [&]
+                  {
+                      for (auto* player : living())
+                      {
+                          auto& inventory = player->m_InventoryMgr;
+                          if (inventory.medkit)
+                              spent += 100 - std::min<unsigned>(100, unsigned(inventory.medkit->count));
+                          if (inventory.medkit)
+                              inventory.medkit->count = 100;
+                          else
+                              inventory.AddItem(1, 100);
+                          if (player->m_damage.m_fHitPoints > 60)
+                              player->m_damage.SetHitPoints(30);
+                      }
+                  }));
+        std::cout << "medkit: commands " << session.bot_medkit_uses << ", charges spent " << spent << ", refused "
+                  << session.bot_item_refusals << ", deaths " << deaths << " (own " << self_deaths << ")" << std::endl;
+        CHECK(session.bot_medkit_uses > 0 && spent > 0);
+        CHECK(run(120,
+                  [&]
+                  {
+                      for (auto* player : living())
+                          player->m_InventoryMgr.AddInventoryWeapon(8, 2);
+                  }));
+        std::cout << "remote bombs: throws " << session.bot_bomb_throws << ", detonations " << session.bot_detonations
+                  << ", deaths " << deaths << " (own " << self_deaths << ")" << std::endl;
+        CHECK(session.bot_bomb_throws > 0 && session.bot_detonations > 0);
+        CHECK(run(60,
+                  [&]
+                  {
+                      for (auto* player : living())
+                          player->m_InventoryMgr.AddInventoryWeapon(7, 2);
+                  }));
+        unsigned laid = 0;
+        for (const auto id : session.game().objects.snapshot())
+            if (auto* record = session.game().objects.get(id); record && record->type &&
+                                                               std::string_view(record->type->name) == "CProximityBomb")
+                ++laid;
+        std::cout << "proximity bombs: laid " << session.bot_mines_laid << ", in the world " << laid
+                  << ", item refusals " << session.bot_item_refusals << ", deaths " << deaths << " (own "
+                  << self_deaths << ")" << std::endl;
+        CHECK(session.bot_mines_laid > 0);
+        CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
+        std::cout << "Retail bot item use: medkits, remote and proximity bombs passed" << std::endl;
         return true;
     }
     // Ladders: one bot, brain and roaming off, is sent to the foot of the first
@@ -2042,6 +2154,8 @@ int main(int argc, char** argv)
         return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "loadouts")
         return loadouts(argv[2]) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "items")
+        return items(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "lift")
         return lift(argv[2]) ? 0 : 1;
     if (argc >= 3 && argc <= 5 && std::string_view(argv[1]) == "ladder") // ladder <data> [world] [index]

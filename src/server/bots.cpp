@@ -869,11 +869,45 @@ namespace OpenBlood2
         const auto& body = bot.movement.movement().body;
         const auto start = bot_start_node(bot);
         std::vector<std::uint32_t> path;
+        // The bot's own proximity bombs (detection radius 225): edges into a node
+        // beside one are left out of this bot's routes, except around a bomb the
+        // bot is still leaving.
+        std::vector<std::uint32_t> mined;
+        if (!bot.mind.mines.empty())
+        {
+            const auto& nodes = bot_navigation_.nodes();
+            std::vector<char> near(nodes.size());
+            bool any = false;
+            for (const auto& [at, expected] : bot.mind.mines)
+            {
+                auto away = vector_subtract(body.position, at);
+                if (vector_dot(away, away) < 300.f * 300.f)
+                    continue;
+                for (std::size_t i = 0; i < nodes.size(); ++i)
+                {
+                    const auto offset = vector_subtract(nodes[i].position, at);
+                    if (vector_dot(offset, offset) < 260.f * 260.f)
+                        any = near[i] = 1;
+                }
+            }
+            const auto& edges = bot_navigation_.edges();
+            for (std::uint32_t e = 0; any && e < edges.size(); ++e)
+                if (near[edges[e].to])
+                    mined.push_back(e);
+        }
         // Jump and drop edges are proven once with the real movement before a
         // bot relies on them; a failed one is blocked and the route replanned.
         for (int attempt = 0;; ++attempt)
         {
-            if (start == UINT32_MAX || attempt > 16 || !bot_navigation_.route(start, goal, path, &bot_blocked_edges_))
+            auto blocked = &bot_blocked_edges_;
+            std::unordered_set<std::uint32_t> avoided;
+            if (!mined.empty())
+            {
+                avoided = bot_blocked_edges_;
+                avoided.insert(mined.begin(), mined.end());
+                blocked = &avoided;
+            }
+            if (start == UINT32_MAX || attempt > 16 || !bot_navigation_.route(start, goal, path, blocked))
                 return false;
             bool proven = true;
             for (std::size_t i = 1; i < path.size() && proven; ++i)
@@ -1640,6 +1674,14 @@ namespace OpenBlood2
             }
             else if (const auto* stats = std::get_if<PlayerStats>(&event.value))
                 bot.mind.stats = *stats;
+            else if (const auto* items = std::get_if<InventoryItems>(&event.value))
+            {
+                // SMSG_ITEMCHANGED shows the items around the cursor: the bot
+                // keeps the charges each shown type last had.
+                for (const auto* view : {&items->current, &items->previous, &items->next})
+                    if (*view && (*view)->type < bot.mind.items.size())
+                        bot.mind.items[(*view)->type] = (*view)->charges;
+            }
             else if (std::holds_alternative<Net::LevelChanging>(event.value))
                 bot.changing_level = true;
         }
@@ -1650,7 +1692,17 @@ namespace OpenBlood2
             return false;
         hear_bot(bot, audio);
         for (const auto& ack : acks)
+        {
             bot.command_acknowledged = std::max(bot.command_acknowledged, ack.sequence);
+            // A refused item selection: the bot does not hold it (or ran).
+            if (ack.sequence == bot.item_command && !ack.applied && bot.item_type < bot.mind.items.size())
+            {
+                bot.mind.items[bot.item_type] = 0;
+                if (bot.mind.toss == bot.item_type)
+                    bot.mind.toss = 0;
+                ++bot_item_refusals;
+            }
+        }
         // The receiving order of a NetworkClient pump: ACK, setup, impulses.
         std::optional<Net::MovementAck> ack;
         if (!movement_ack(id, ack))
@@ -1716,6 +1768,8 @@ namespace OpenBlood2
                 bot_think_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             }
             steer_bot(bot, input);
+            if (ticks_ <= bot.mind.walk_until)
+                input.run = false; // Walking for an item command (use_bot_items).
         }
         else
         {
@@ -1726,6 +1780,12 @@ namespace OpenBlood2
             bot.escape = UINT32_MAX;
             bot.mind.visible = bot.mind.chasing = bot.mind.aiming = false;
             bot.mind.empty_until.fill(0); // A respawn restores the inventory.
+            // Death removes the items (original DoDeath) and Respawn the remote
+            // charges; laid proximity bombs stay in the world.
+            bot.mind.items.fill(0);
+            bot.mind.toss = 0;
+            bot.mind.toss_release = bot.mind.heal_at = 0;
+            bot.mind.charges.clear();
         }
         const auto holds = bot.movement.prediction_holds;
         std::optional<Net::MovementReport> report;
@@ -1784,6 +1844,11 @@ namespace OpenBlood2
                 return false;
             }
             ++bot.command_sequence;
+            if (command.action.kind == Net::CommandKind::Item)
+            {
+                bot.item_command = command.sequence;
+                bot.item_type = command.action.argument;
+            }
             bot.commands.pop_front();
             ++bot_commands;
         }

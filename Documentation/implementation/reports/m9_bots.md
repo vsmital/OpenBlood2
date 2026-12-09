@@ -33,6 +33,8 @@ Other known gaps (alternate fire, item use, world-model floors, ladders, Team
 and CTF goals) are listed in each lot's known limits below. Team regrouping was
 added on 2026-12-09 ([bot contracts](../../contracts/bot_contracts.md#team-regrouping-2026-12-09)):
 teams stay closer on bb_bodies, bb_jgrave and bb_bloodkeep, not on bb_crypt.
+Item use followed the same day ([bot contracts](../../contracts/bot_contracts.md#item-use-2026-12-09)):
+medkits, thrown and detonated remote bombs, and proximity bombs laid at pickups.
 
 ## Delivered
 

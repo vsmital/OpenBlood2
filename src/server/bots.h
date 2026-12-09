@@ -80,6 +80,24 @@ namespace OpenBlood2
         // after a leader no route reached.
         bool regrouping = false;
         std::uint64_t regroup_hold = 0;
+        // Item use: the charges each inventory item type last showed (1 medkit,
+        // 7-9 proximity, remote and time bombs; SMSG_ITEMCHANGED), and when a
+        // wanted medkit is used (after walking: COMMAND_INVITEM_1 is refused
+        // while running).
+        std::array<DBYTE, 10> items{};
+        std::uint64_t heal_at = 0, next_heal = 0, walk_until = 0;
+        // A bomb being used: its item type, when it was selected, until when its
+        // fire button is held, and when the next one may be considered.
+        DBYTE toss = 0, toss_charges = 0; // Charges when selected: a drop means it left the hand.
+        std::uint64_t toss_tick = 0, toss_held = 0, toss_release = 0, next_toss = 0, next_detonation = 0;
+        float toss_speed = 0;
+        // Own remote charges in the replica, and until when new charges near the
+        // bot are taken as its own (a client sees where it threw).
+        std::vector<ObjectId> charges;
+        std::uint64_t charge_watch = 0;
+        // Own proximity bombs: where, and until when one not yet in the replica is
+        // still expected there (routes avoid them).
+        std::vector<std::pair<DVector, std::uint64_t>> mines;
     };
 
     // One in-process headless client. It owns only client-side state: CMoveMgr
@@ -105,6 +123,10 @@ namespace OpenBlood2
         std::optional<Net::WeaponLoadout> loadout;
         std::uint64_t loadout_sequence = 0, weapon_frames = 0;
         std::uint64_t command_sequence = 0, command_acknowledged = 0;
+        // The last item selection sent, so a refused one clears what the bot
+        // believed it held.
+        std::uint64_t item_command = 0;
+        DBYTE item_type = 0;
         std::deque<Net::CommandAction> commands;
         bool changing_level = false;
         unsigned dead_ticks = 0;
@@ -149,7 +171,7 @@ namespace OpenBlood2
             setup_seen = ack_seen = impulse_force = impulse_cursor = 0;
             impulses.clear();
             loadout.reset();
-            loadout_sequence = weapon_frames = command_sequence = command_acknowledged = 0;
+            loadout_sequence = weapon_frames = command_sequence = command_acknowledged = item_command = 0;
             commands.clear();
             changing_level = false;
             dead_ticks = 0;

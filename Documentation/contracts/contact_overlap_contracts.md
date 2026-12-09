@@ -228,3 +228,10 @@ tolerance. The result is a fraction-zero contact that never goes deeper, counted
 in `CProjectile::tolerated_overlaps`. Deeper overlaps keep the projectile rules
 (deeper world overlaps fail). See the
 [grenade contact report](../implementation/reports/downtown_grenade_contact.md#crease-contact-in-the-world-2026-12-04).
+
+A bounced M16 grenade that starts a substep inside an obstacle object leaves the
+overlap or, when it cannot, takes the contact where it lies and holds still. Since
+2026-12-09 proximity, time and remote bombs take the same rule from their first
+substep: a bot match on bb_crypt stopped when a remote charge, falling after a
+character contact, started 0.04 inside a player who had moved onto it
+(`remote.embedded`). World overlaps keep the rule above.

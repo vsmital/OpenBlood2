@@ -99,6 +99,47 @@ namespace
         CHECK(g.server_shell.Player(g.local_client)->remote_bombs->m_nInList == 1);
         return true;
     }
+    struct Body : CBaseCharacter
+    {
+        DDWORD EngineMessageFn(DDWORD m, void* d, float f) override
+        {
+            if (m == MID_INITIALUPDATE)
+            {
+                m_damage.Init(m_hObject);
+                m_damage.m_fHitPoints = m_damage.m_fMaxHitPoints = 1000;
+            }
+            return BaseClass::EngineMessageFn(m, d, f);
+        }
+    };
+    // bb_crypt 2026-12-09: a charge falling after a character contact starts a step
+    // 0.04 inside another player who moved onto it. It separates (or is held) and
+    // falls on; the simulation never fails for it.
+    bool embedded(const std::filesystem::path& root)
+    {
+        GameSession g;
+        CHECK(test_remote::setup(g, root));
+        static ClassInfo type{
+            "RemoteBody", nullptr, []() -> std::unique_ptr<BaseClass> { return std::make_unique<Body>(); }, {}};
+        type.parent = g.objects.find_class("CBaseCharacter");
+        CHECK(g.objects.find_class(type.name) || g.objects.register_class(type));
+        auto* b = test_remote::bomb(g, {0, 300, 0});
+        CHECK(b);
+        DVector bomb_dims;
+        CHECK(g.server.GetObjectDims(b->m_hObject, &bomb_dims) == DE_OK);
+        ObjectCreateStruct state;
+        state.m_Pos = {0, 300 + bomb_dims.y + 10 - .04f, 0};
+        state.m_Flags = FLAG_SOLID;
+        const auto body = g.objects.create(&type, state);
+        CHECK(body);
+        g.objects.get(body)->dimensions = {10, 10, 10};
+        b->HandleContact({{}, {0, 1, 0}, body});
+        CHECK(b->falling && !b->armed && (g.server.GetObjectFlags(b->m_hObject) & FLAG_GRAVITY));
+        const auto h = b->m_hObject;
+        const auto before = g.objects.get(h)->state.m_Pos;
+        CHECK(b->AdvanceFlight(.01) && !b->failed && g.objects.get(h));
+        CHECK(g.objects.get(h)->state.m_Pos.y < before.y && !b->m_bExplode);
+        return true;
+    }
     bool ownership(const std::filesystem::path& root)
     {
         GameSession g;
@@ -411,6 +452,7 @@ int main(int argc, char** argv)
     return (mode == "rules"       ? rules(root)
             : mode == "contacts"  ? contacts(root)
             : mode == "motion"    ? motion(root)
+            : mode == "embedded"  ? embedded(root)
             : mode == "ownership" ? ownership(root)
             : mode == "damage"    ? damage(root)
             : mode == "reentrant" ? reentrant(root)

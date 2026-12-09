@@ -120,9 +120,12 @@ namespace OpenBlood2
                 !character->m_damage.IsDead();
             std::optional<DVector> separated_bounce;
             // Any other obstacle object too (bb_crypt 2026-12-04: a grenade 2 deep in a
-            // dead player's body): none of them may stop the match.
-            if (query == CollisionQuery::Hit && hit.start_solid && m16_grenade && assault->bounces_left < 5 &&
-                hit.object)
+            // dead player's body): none of them may stop the match. Bombs (proximity,
+            // time, remote) too, from their first step (bb_crypt 2026-12-09: a remote
+            // charge falling after a character contact, 0.04 inside a player who moved
+            // onto it).
+            const bool separable = (m16_grenade && assault->bounces_left < 5) || bomb || remote;
+            if (query == CollisionQuery::Hit && hit.start_solid && separable && hit.object)
             {
                 separated_bounce = leave_box_overlap(h, record->state.m_Pos, record->dimensions, hit, ids);
             }
@@ -130,12 +133,13 @@ namespace OpenBlood2
             // below, body above) is only touched by the original engine: deliver the
             // contact where it lies, without moving it, and hold it still until the
             // obstacle leaves or the fuse runs out. Never stop the simulation for it.
-            const bool held_under_character = query == CollisionQuery::Hit && hit.start_solid && m16_grenade &&
-                                              assault->bounces_left < 5 && hit.object && !separated_bounce;
+            const bool held_under_character =
+                query == CollisionQuery::Hit && hit.start_solid && separable && hit.object && !separated_bounce;
             if (held_under_character)
             {
                 velocity = {};
-                ++assault->held_contacts;
+                if (assault)
+                    ++assault->held_contacts;
             }
             if (query == CollisionQuery::Invalid ||
                 (query == CollisionQuery::Hit && hit.start_solid && !overlapping_impact && !separated_bounce &&

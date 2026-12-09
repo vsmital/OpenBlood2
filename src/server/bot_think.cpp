@@ -565,7 +565,8 @@ namespace OpenBlood2
         if (ticks_ >= mind.next_think)
         {
             mind.next_think = ticks_ + 15;
-            choose_bot_weapon(bot, mind.visible ? distance : 800);
+            if (!mind.toss) // A bomb in hand stays selected until it is used.
+                choose_bot_weapon(bot, mind.visible ? distance : 800);
             if (mind.item)
             {
                 const auto* item = bot_world_.get(mind.item);
@@ -963,6 +964,215 @@ namespace OpenBlood2
                 drive_bot(bot, vector_scale(move, 1 / length), input);
             if (body.standing && bot.random() % 1000 < unsigned(6 * skill.awareness))
                 input.jump = true;
+        }
+        use_bot_items(bot, input, primary, alternate);
+    }
+
+    void ServerSession::use_bot_items(Bot& bot, MovementInput& input, bool& primary, bool& alternate)
+    {
+        auto& mind = bot.mind;
+        if (!mind.stats || !bot.loadout)
+            return;
+        const auto skill = bot_skill(rules_.bot_skill, bot_skills_);
+        const auto& body = bot.movement.movement().body;
+        auto eye = body.position;
+        eye.y += bot.movement.setup().eye_level;
+        const auto distance3 = [](DVector a, DVector b)
+        {
+            const auto d = vector_subtract(a, b);
+            return std::sqrt(vector_dot(d, d));
+        };
+        const auto skinned = [](const auto& object, std::string_view part)
+        {
+            std::string skin = object.skin;
+            std::transform(skin.begin(), skin.end(), skin.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            return skin.find(part) != std::string::npos;
+        };
+        const auto& objects = bot_world_.frame().objects;
+
+        // What the replica shows of the bot's own charges: remote charges near
+        // the bot just after its throw are its own; laid proximity bombs are
+        // found where they were dropped, and forgotten once gone.
+        if (ticks_ <= mind.charge_watch)
+            for (const auto& object : objects)
+                if (skinned(object, "c4_remote") && distance3(object.pose.position, eye) < 500 &&
+                    std::find(mind.charges.begin(), mind.charges.end(), object.id) == mind.charges.end())
+                    mind.charges.push_back(object.id);
+        std::erase_if(mind.charges, [&](ObjectId id) { return !bot_world_.get(id); });
+        for (auto& [at, expected] : mind.mines)
+            for (const auto& object : objects)
+                if (skinned(object, "c4_prox") && distance3(object.pose.position, at) < 80)
+                {
+                    at = object.pose.position;
+                    expected = ticks_;
+                    break;
+                }
+        std::erase_if(mind.mines, [&](const auto& mine) { return ticks_ > mine.second + 30; });
+
+        // Medkit (COMMAND_INVITEM_1) below half health: walk for 0.4 s, since
+        // the original refuses the command while running, then use it.
+        const float max_health = std::max(1.f, mind.stats->max_health);
+        if (!mind.toss && mind.items[1] > 0 && mind.stats->health < .5f * max_health && ticks_ >= mind.next_heal)
+        {
+            if (!mind.heal_at)
+                mind.heal_at = ticks_ + 24;
+            mind.walk_until = ticks_ + 1; // Applied after steering (steer_bot runs).
+            if (ticks_ >= mind.heal_at && bot.commands.size() < Net::command_queue_limit)
+            {
+                bot.commands.push_back({Net::CommandKind::Item, 1, {}});
+                mind.heal_at = 0;
+                mind.next_heal = ticks_ + 90;
+                ++bot_medkit_uses;
+            }
+        }
+        else
+            mind.heal_at = 0;
+
+        // Remote charges are detonated (B) when the enemy last seen is within
+        // 230 units of one, the bot is out of the 250-unit blast and, in team
+        // games, no teammate is in it.
+        const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
+        const auto self = bot.movement.setup().owner.object;
+        DBYTE team = 0;
+        for (const auto& player : mind.roster)
+            if (player.object == self)
+                team = player.team;
+        const auto teammate_near = [&](DVector at)
+        {
+            if (!teams || !team)
+                return false;
+            for (const auto& player : mind.roster)
+                if (player.team == team && player.object != self)
+                    if (const auto* object = bot_world_.get(player.object);
+                        object && (object->flags & FLAG_VISIBLE) && distance3(object->pose.position, at) < 280)
+                        return true;
+            return false;
+        };
+        if (!mind.charges.empty() && mind.target && ticks_ <= mind.seen_tick + 20 && ticks_ >= mind.next_detonation &&
+            bot.commands.size() < Net::command_queue_limit)
+            for (const auto id : mind.charges)
+                if (const auto* charge = bot_world_.get(id); charge &&
+                    distance3(charge->pose.position, mind.seen) < 230 &&
+                    distance3(charge->pose.position, body.position) > 260 && !teammate_near(charge->pose.position))
+                {
+                    bot.commands.push_back({Net::CommandKind::Detonate, 0, {}});
+                    mind.next_detonation = ticks_ + 30;
+                    ++bot_detonations;
+                    break;
+                }
+
+        // Choosing a bomb, twice a second: a remote charge thrown at a visible
+        // enemy 300-1000 units away (at most two out), or a proximity bomb dropped
+        // beside a pickup on the way elsewhere, with no enemy about (at most three
+        // laid, 500 units apart). Then the bomb is selected (item 7/8).
+        const float flat_distance = mind.target ? std::hypot(mind.seen.x - eye.x, mind.seen.z - eye.z) : 0;
+        if (!mind.toss && !mind.heal_at && ticks_ >= mind.next_toss && bot.commands.size() < Net::command_queue_limit)
+        {
+            mind.next_toss = ticks_ + 30;
+            const bool chance = float(bot.random() % 1000) < 500 * skill.awareness;
+            if (mind.items[8] > 0 && mind.visible && mind.charges.size() < 2 && flat_distance > 300 &&
+                flat_distance < 1000 && std::abs(mind.seen.y - eye.y) < 250 && chance)
+                mind.toss = 8;
+            else if (mind.items[7] > 0 && !mind.visible && (!mind.target || ticks_ > mind.seen_tick + 180) &&
+                     mind.mines.size() < 3 && bot.next + 2 < bot.route.size() && chance &&
+                     std::hypot(body.velocity.x, body.velocity.z) > 150 &&
+                     std::none_of(mind.mines.begin(), mind.mines.end(),
+                                  [&](const auto& mine) { return distance3(mine.first, body.position) < 500; }) &&
+                     std::any_of(objects.begin(), objects.end(),
+                                 [&](const auto& object)
+                                 {
+                                     return (object.flags & FLAG_VISIBLE) && !object.attached &&
+                                            bot_item(object.filename).item != BotItem::None &&
+                                            std::hypot(object.pose.position.x - body.position.x,
+                                                       object.pose.position.z - body.position.z) < 160;
+                                 }))
+                mind.toss = 7;
+            if (mind.toss)
+            {
+                mind.toss_charges = mind.items[mind.toss];
+                bot.commands.push_back({Net::CommandKind::Item, mind.toss, {}});
+                mind.toss_tick = ticks_;
+                mind.toss_held = mind.toss_release = 0;
+            }
+        }
+        if (!mind.toss)
+            return;
+
+        // The bomb in hand: once it is the held weapon, the remote's primary is
+        // held for the throw speed the distance needs (250 + 1500 per .75 s,
+        // the original charge) while aiming above the enemy by the fall, and
+        // the proximity bomb's secondary is pressed briefly (a drop at the body
+        // centre). Then the hands are left alone until the bomb has left them
+        // (its charges dropped; a switch before the release animation's
+        // FIRE_KEY would cancel the throw), for at most two seconds.
+        primary = alternate = false;
+        const DBYTE weapon = mind.toss == 7 ? WEAP_PROXIMITYBOMB : WEAP_REMOTEBOMB;
+        const bool held = bot.loadout->alive && bot.loadout->weapons[0] == weapon;
+        if (!mind.toss_release)
+        {
+            if (!held)
+            {
+                if (ticks_ > mind.toss_tick + 90)
+                    mind.toss = 0; // Never became the held weapon.
+                mind.toss_held = 0;
+                return;
+            }
+            // Input during the draw animation is ignored: wait a second from
+            // when the loadout first showed the bomb in hand.
+            if (!mind.toss_held)
+                mind.toss_held = ticks_;
+            if (ticks_ < mind.toss_held + 60)
+            {
+                if (mind.toss == 8 && (!mind.target || ticks_ > mind.seen_tick + 60))
+                    mind.toss = 0; // The enemy got away.
+                return;
+            }
+            if (mind.toss == 8)
+            {
+                if (!mind.target || ticks_ > mind.seen_tick + 60)
+                {
+                    mind.toss = 0;
+                    return;
+                }
+                mind.toss_speed = std::clamp(250 + flat_distance * 1.1f, 600.f, 1750.f);
+                mind.toss_release = ticks_ + std::uint64_t(std::ceil((mind.toss_speed - 250) / 1500 * 45));
+            }
+            else
+                mind.toss_release = ticks_ + 3;
+        }
+        if (ticks_ < mind.toss_release)
+        {
+            if (mind.toss == 7)
+            {
+                alternate = true;
+                if (ticks_ + 1 == mind.toss_release)
+                {
+                    mind.mines.emplace_back(body.position, ticks_ + 120);
+                    ++bot_mines_laid;
+                }
+                return;
+            }
+            primary = true;
+            auto point = mind.seen;
+            const float flight = flat_distance / std::max(mind.toss_speed, 1.f);
+            point.y += .5f * std::abs(bot_navigation_.agent().gravity) * flight * flight;
+            const float yaw = std::atan2(point.x - eye.x, point.z - eye.z);
+            const float pitch = -std::atan2(point.y - eye.y, flat_distance);
+            const float step = skill.turn_rate * tick_seconds;
+            bot.yaw = bot_turn(bot.yaw, yaw + mind.error_yaw, step);
+            bot.pitch = std::clamp(bot_turn(bot.pitch, pitch + mind.error_pitch, step), -1.4f, 1.4f);
+            mind.aiming = true;
+            if (ticks_ + 1 == mind.toss_release)
+                ++bot_bomb_throws;
+            return;
+        }
+        if (mind.toss == 8 && mind.items[8] < mind.toss_charges)
+            mind.charge_watch = std::max(mind.charge_watch, ticks_ + 30); // It just left the hand.
+        if (mind.items[mind.toss] < mind.toss_charges || ticks_ >= mind.toss_release + 120 || !held)
+        {
+            mind.toss = 0;
+            mind.toss_release = 0;
+            mind.switch_tick = 0; // Back to the best weapon.
         }
     }
 } // namespace OpenBlood2

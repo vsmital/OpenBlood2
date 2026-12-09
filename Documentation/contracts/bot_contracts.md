@@ -31,7 +31,7 @@ is new engine/game code, not a source port. Progress is recorded in the
 | B5 | Hearing: enemy noises from the client audio stream turn and send the bot | Implemented; tests pass on Windows/MSVC |
 | B6 | CTF goals: take, carry and capture the enemy flag, return the own flag, guard stands | Implemented; tests pass on Windows/MSVC |
 | B7 | Alternate fire for eight original weapons | Implemented; tests pass on Windows/MSVC |
-| — | Team regrouping (done 2026-12-09), item use | Later |
+| — | Team regrouping, item use (medkits, remote and proximity bombs) | Implemented 2026-12-09; tests pass on Windows/MSVC |
 
 ## B1 headless bot client
 
@@ -473,7 +473,7 @@ Preserve:
 - one weapon switch per decision window;
 - per-bot draws kept off game RNG sequences;
 - held shots for teammates in the line or splash radius in team modes only;
-- no item use until a later lot (alternate fire: lot B7);
+- item use only through the original item commands (see Item use below);
 - unchanged rules for humans.
 
 ## B4 host controls
@@ -655,3 +655,58 @@ Preserve:
   rule);
 - ammunition read from the private loadout only;
 - alternate data from the original definitions.
+
+## Item use (2026-12-09)
+
+Bots use the inventory items multiplayer maps hand out through the same commands
+and weapon frames as a player (`use_bot_items`, end of `think_bot`). A pickup
+survey of the 22 retail `multi/` maps found proximity bombs on every map, remote
+bombs on 15, medkits on 9, time bombs on 3, TheEye on 6, night goggles on 3 and
+binoculars on 2.
+
+- **What a bot knows.** The charges each item type last showed in SMSG_ITEMCHANGED
+  (current, previous and next item around the cursor), cleared on death (original
+  DoDeath) and by a refused item command (the command ACK of the last `Item`
+  sent). Own remote charges are the new `c4_remote` replica objects within 500
+  units of the bot just after its throw; own proximity bombs are where it dropped
+  them, followed in the replica (`c4_prox`) and forgotten once gone.
+- **Medkit** (item 1) below half health. COMMAND_INVITEM_1 is refused while the
+  run key is down (original quirk), so the bot walks for 0.4 s first (applied
+  after steering) and then sends the command; at most every 1.5 s.
+- **Remote bombs** (item 8): thrown at a visible enemy 300-1000 units away (250
+  vertically, at most two charges out), chance per half second scaled by skill.
+  The bot waits one second after the loadout shows the bomb in hand (input
+  during the draw animation is ignored), holds primary for the speed the distance
+  needs (`250 + 1500 * held / .75`, at least 600), aiming above the enemy by the
+  fall over the flight, and keeps the bomb selected until its charges drop (a
+  weapon switch before the release FIRE_KEY cancels the throw) or two seconds
+  pass. Detonation (B) when the enemy last seen (in the last third of a second)
+  is within 230 units of an own charge, the bot is more than 260 away (blast 250)
+  and, in team games, no teammate is within 280 of it.
+- **Proximity bombs** (item 7): dropped with secondary at the body centre beside
+  a pickup (within 160 units) on the way elsewhere, moving, with no enemy seen
+  for three seconds, at most three laid and 500 units apart. A bot's routes leave
+  out edges into nodes within 260 units of its own bombs, except one it is still
+  leaving (within 300).
+- **Counters.** `bot_medkit_uses`, `bot_bomb_throws`, `bot_mines_laid`,
+  `bot_detonations`, `bot_item_refusals`.
+- **Not used.** Time bombs (a five-second fuse after sticking), TheEye,
+  binoculars, night goggles and the flashlight.
+- **Measured** (`network.bot_items`: 4 skill-5 bots on bb_crypt, phases of 40 s
+  medkits while wounded, 120 s remote bombs and 60 s proximity bombs, each
+  supplying only that item; the match varies with the navigation worker's timing,
+  six runs under load): 52-71 medkit commands (0-4 refused), 24-31 remote throws
+  with 2-7 detonations, 3-9 proximity bombs laid. Own bombs killed bots 2-6 times
+  of 37-42 deaths in the remote phase and 0-4 of 17-28 in the proximity phase:
+  a detonation catches a bot that moved back in, a proximity bomb also detects
+  its owner (original rule) and fights move directly, not along the avoiding
+  routes. Bots do not avoid other players' bombs.
+- **Server fix found by this test.** A remote charge falling after a character
+  contact could start a substep 0.04 inside a player who moved onto it and stop
+  the match; bombs now separate from or are held against obstacle objects like
+  bounced grenades ([contact overlap](contact_overlap_contracts.md#model-projectile-world-creases)).
+
+Preserve:
+- items known only from SMSG_ITEMCHANGED, command ACKs and the replica;
+- the original item commands, run exclusion and throw timing;
+- no item use outside network games (bots exist only there).
