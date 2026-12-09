@@ -11,6 +11,7 @@ namespace OpenBlood2
         pending_.clear();
         pending_bytes_ = 0;
         stream_owners_.clear();
+        polygrid_owners_.clear();
         highest_particle_ = 0;
         particle_time_ = 0;
         runtime_.reset_world();
@@ -105,6 +106,36 @@ namespace OpenBlood2
             const EffectOwner source{world.reference(object.id), object.pose, object.user_flags,
                                      "Network particle stream"};
             if (!runtime_.particle_streams.publish(source, settings, &resources, time_, detail))
+            {
+                ++failed;
+                last_error = detail;
+            }
+        }
+
+        // VolumeBrush surfaces follow the same membership rules: one start per owner,
+        // removed with the owner; the wave state starts locally (no history replay).
+        std::erase_if(polygrid_owners_, [&](auto id) { return !world.get(id) || !world.get(id)->polygrid; });
+        auto& grids = runtime_.polygrids;
+        std::erase_if(grids.active,
+                      [&](const auto& grid)
+                      {
+                          if (world.get(grid.owner) && world.get(grid.owner)->polygrid)
+                              return false;
+                          ++grids.expired;
+                          for (auto& report : grids.reports)
+                              if (report.id == grid.effect.id)
+                                  report.removed = true;
+                          return true;
+                      });
+        for (const auto& object : world.frame().objects)
+        {
+            if (!object.polygrid ||
+                std::find(polygrid_owners_.begin(), polygrid_owners_.end(), object.id) != polygrid_owners_.end())
+                continue;
+            polygrid_owners_.push_back(object.id);
+            std::string detail;
+            const EffectOwner source{world.reference(object.id), object.pose, object.user_flags, "Network PolyGrid"};
+            if (!runtime_.polygrids.publish(source, *object.polygrid, sprites, time_, detail))
             {
                 ++failed;
                 last_error = detail;
@@ -267,6 +298,7 @@ namespace OpenBlood2
         step(runtime_.explosion_fragments.advance(time_, queries, true), runtime_.explosion_fragments.update_error);
         step(runtime_.object_particles.advance(particle_time_, world, true), runtime_.object_particles.update_error);
         step(runtime_.particle_streams.advance(time_, world), runtime_.particle_streams.update_error);
+        step(runtime_.polygrids.advance(time_, world), runtime_.polygrids.update_error);
         ClientEffectsFrame frame;
         frame.world = owner_.world;
         frame.sequence = scene_.frame().sequence + 1;

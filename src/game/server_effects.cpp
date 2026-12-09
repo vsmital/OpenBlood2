@@ -179,6 +179,20 @@ namespace OpenBlood2
             error = "PolyGrid sprite store unavailable";
             return 0;
         }
+        if (remote_polygrid_sink)
+        {
+            const auto source = effect_owner(owner);
+            if (!source)
+            {
+                error = "PolyGrid owner/pose unavailable";
+                record_unavailable("PolyGrid: " + error);
+                return 0;
+            }
+            const auto id = remote_polygrid_sink(source.id.object, settings, error);
+            if (!id)
+                record_unavailable("PolyGrid: " + error);
+            return id;
+        }
         auto id = polygrids.publish(effect_owner(owner), settings, *objects_.sprites, objects_.time(), error);
         if (!id)
             record_unavailable("PolyGrid: " + error);
@@ -265,9 +279,8 @@ namespace OpenBlood2
         // and cross the port's 1.25-unit impact bias. No game random draw or damage query.
         SegmentHit hit;
         if (objects_.world &&
-            IntersectSegment(position,
-                             vector_subtract(position, vector_scale(normal, 3)), source, hit,
-                             false, SegmentObjects::All) == SegmentResult::Hit &&
+            IntersectSegment(position, vector_subtract(position, vector_scale(normal, 3)), source, hit, false,
+                             SegmentObjects::All) == SegmentResult::Hit &&
             hit.polygon != UINT32_MAX)
         {
             const auto* object = hit.object ? objects_.get(hit.object) : nullptr;
@@ -299,8 +312,8 @@ namespace OpenBlood2
         }
         return points;
     }
-    std::uint64_t ServerAdapter::PublishImpactMark(HOBJECT source, const ImpactMarkSettings& settings,
-                                                    bool& reused, std::string& error)
+    std::uint64_t ServerAdapter::PublishImpactMark(HOBJECT source, const ImpactMarkSettings& settings, bool& reused,
+                                                   std::string& error)
     {
         if (!trace_service("PublishImpactMark"))
             return 0;
@@ -310,7 +323,7 @@ namespace OpenBlood2
             return 0;
         }
         return shotgun_effects.publish_mark(settings, impact_mark_polygon(source, settings.position, settings.normal),
-                                             *objects_.sprites, *client_resources, objects_.time(), reused, error);
+                                            *objects_.sprites, *client_resources, objects_.time(), reused, error);
     }
     void ServerAdapter::RemoveImpactMark(std::uint64_t id)
     {
@@ -328,13 +341,13 @@ namespace OpenBlood2
         return publish_ballistics(source, settings, error, selected);
     }
     std::uint64_t ServerAdapter::PublishBallistics(HOBJECT source, const ShotgunEffectSettings& settings,
-                                                    std::string& error, std::optional<std::uint32_t> selected)
+                                                   std::string& error, std::optional<std::uint32_t> selected)
     {
         ballistic_selection = selected; // Consumed by the single traced service boundary.
         return PublishShotgunEffects(source, settings, error);
     }
     std::uint64_t ServerAdapter::publish_ballistics(HOBJECT source, const ShotgunEffectSettings& settings,
-                                                     std::string& error, std::optional<std::uint32_t> selected)
+                                                    std::string& error, std::optional<std::uint32_t> selected)
     {
         if (!IsObjectAlive(source) || !objects_.models || !objects_.sprites || !client_resources)
         {

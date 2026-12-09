@@ -1,8 +1,9 @@
-#include "net/admission.h"
 #include "client/network_audio.h"
 #include "client/network_effects.h"
 #include "client/network_world.h"
+#include "net/admission.h"
 #include "net/particle_stream_codec.h"
+#include "net/polygrid_codec.h"
 #include <iostream>
 #include <random>
 using namespace OpenBlood2;
@@ -218,9 +219,165 @@ namespace
                      "no restart, immutable recipe, generation reuse, missing texture once and epoch cleanup passed\n";
         return true;
     }
+    WorldSnapshot grid_sample()
+    {
+        WorldSnapshot s;
+        s.world = 7;
+        s.sequence = 1;
+        s.time = 100;
+        ObjectState a;
+        a.id = {0, 1};
+        a.user_flags = 1;
+        a.pose.position = {10, 20, 30};
+        a.polygrid.emplace();
+        a.polygrid->dims = {64, 8, 64};
+        a.polygrid->polies = 64;
+        s.objects.push_back(a);
+        a.id = {1, 1};
+        a.polygrid->plasma = 0;
+        a.polygrid->alpha = .5f;
+        s.objects.push_back(a);
+        return s;
+    }
+    // VolumeBrush surfaces: owner-bound, immutable settings on object membership.
+    bool polygrids(const char* data)
+    {
+        std::string error;
+        auto s = grid_sample();
+        std::vector<std::uint8_t> bytes, again;
+        CHECK(encode_world_snapshot(s, bytes));
+        WorldSnapshot decoded;
+        for (std::size_t n = 0; n < bytes.size(); ++n)
+            CHECK(!decode_world_snapshot(std::span(bytes).first(n), decoded));
+        CHECK(decode_world_snapshot(bytes, decoded) && decoded.objects[1].polygrid &&
+              same_polygrid(*decoded.objects[1].polygrid, *s.objects[1].polygrid));
+        CHECK(encode_world_snapshot(decoded, again) && bytes == again);
+        std::minstd_rand rng(25);
+        for (unsigned i = 0; i < 10000; ++i)
+        {
+            auto changed = bytes;
+            changed[rng() % changed.size()] = std::uint8_t(rng());
+            if (decode_world_snapshot(changed, decoded))
+                CHECK(encode_world_snapshot(decoded, again) && again == changed);
+        }
+        auto invalid = s;
+        invalid.objects[0].polygrid->alpha = 2;
+        CHECK(!valid_snapshot(invalid));
+        invalid = s;
+        invalid.objects[0].polygrid->rates[2] = 256;
+        CHECK(!valid_snapshot(invalid));
+        invalid = s;
+        invalid.objects[0].polygrid->sprite = std::string(500, 's');
+        CHECK(!valid_snapshot(invalid));
+        auto crowded = s;
+        crowded.objects.clear();
+        for (unsigned i = 0; i < 129; ++i)
+        {
+            auto o = s.objects[0];
+            o.id.slot = i;
+            crowded.objects.push_back(o);
+        }
+        CHECK(!valid_snapshot(crowded));
+        crowded.objects.pop_back();
+        CHECK(valid_snapshot(crowded));
+        if (!data)
+        {
+            std::cout << "PolyGrid codec: every prefix, 10k mutations, bounds and 128-surface cap passed\n";
+            return true;
+        }
+
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        Resources resources;
+        CHECK(resources.mount_game(config, error));
+        ModelStore models(resources);
+        SpriteStore sprites(resources);
+        World geometry;
+        NetworkWorldReceiver receiver;
+        CHECK(receiver.begin(7));
+        CHECK(receiver.receive(s, geometry, models, sprites, error));
+        NetworkEffects effects;
+        NetworkAudio audio;
+        CHECK(effects.begin({7, 1, {0, 1}}) && audio.begin({7, 1, {0, 1}}));
+        auto tick = [&]
+        {
+            return effects.advance(1. / 60, receiver.world(), receiver.collision(), models, sprites, resources, audio,
+                                   error);
+        };
+        auto publish = [&](WorldSnapshot next)
+        {
+            next.sequence = s.sequence + 1;
+            next.time = s.time + .05;
+            WorldPatch p;
+            bool changed;
+            if (!make_world_patch(s, next, p, changed) || !receiver.receive(p, geometry, models, sprites, error))
+                return false;
+            s = std::move(next);
+            return true;
+        };
+        const auto& grids = effects.runtime().polygrids;
+        CHECK(tick() && grids.started == 2 && grids.active.size() == 2 && !effects.failed);
+        const auto first = grids.active[0].effect.id;
+        for (unsigned i = 0; i < 60; ++i)
+            CHECK(tick());
+        CHECK(grids.active[0].effect.updates > 0 && effects.scene().frame().polygrids.size() == 2 &&
+              effects.scene().frame().polygrids[0].visible);
+        // Snapshots never restart a surface; it follows its owner and its visibility.
+        auto next = s;
+        next.objects[0].pose.position = {100, 20, 30};
+        next.objects[0].user_flags = 0;
+        CHECK(publish(next));
+        for (unsigned i = 0; i < 10; ++i)
+            CHECK(tick());
+        CHECK(grids.started == 2 && grids.active[0].effect.id == first &&
+              grids.active[0].effect.pose.position.x == 100 && !effects.scene().frame().polygrids[0].visible);
+        // The recipe is immutable for the owner's lifetime.
+        auto illegal = s;
+        illegal.sequence++;
+        illegal.time += .05;
+        illegal.objects[1].polygrid->alpha = .25f;
+        WorldPatch patch;
+        bool changed;
+        CHECK(make_world_patch(s, illegal, patch, changed));
+        const auto sequence = receiver.world().frame().sequence;
+        CHECK(!receiver.receive(patch, geometry, models, sprites, error) &&
+              receiver.world().frame().sequence == sequence);
+        // A late joiner builds the same surfaces from membership alone.
+        NetworkEffects late;
+        CHECK(late.begin({7, 2, {0, 1}}));
+        CHECK(late.advance(1. / 60, receiver.world(), receiver.collision(), models, sprites, resources, audio, error));
+        CHECK(late.runtime().polygrids.started == 2);
+        // Owner removal retires the surface; a reused slot starts a new one.
+        next = s;
+        next.objects.erase(next.objects.begin());
+        CHECK(publish(next) && tick() && grids.active.size() == 1 && grids.expired == 1);
+        auto reused = grid_sample().objects[0];
+        reused.id.generation = 2;
+        next = s;
+        next.objects.insert(next.objects.begin(), reused);
+        CHECK(publish(next) && tick() && grids.started == 3 && grids.active.size() == 2);
+        // A missing authored sprite fails once, without ending the session.
+        next = s;
+        next.objects.erase(next.objects.begin());
+        CHECK(publish(next) && tick());
+        reused.id.generation = 3;
+        reused.polygrid->sprite = "missing-network-polygrid.spr";
+        next = s;
+        next.objects.insert(next.objects.begin(), reused);
+        CHECK(publish(next) && tick() && effects.failed == 1 && !effects.last_error.empty());
+        for (unsigned i = 0; i < 10; ++i)
+            CHECK(tick());
+        CHECK(effects.failed == 1 && grids.active.size() == 1);
+        CHECK(effects.begin({8, 3, {0, 1}}) && effects.runtime().polygrids.active.empty());
+        std::cout << "PolyGrid runtime: membership start, owner pose/visibility, no restart, immutable recipe, late "
+                     "join, retirement, generation reuse, missing sprite once and epoch cleanup passed\n";
+        return true;
+    }
 } // namespace
 int main(int argc, char** argv)
 {
+    if (argc >= 2 && argc <= 3 && std::string_view(argv[1]) == "polygrids")
+        return !polygrids(argc == 3 ? argv[2] : nullptr);
     return argc == 2 && std::string_view(argv[1]) == "codec"     ? !codec()
            : argc == 3 && std::string_view(argv[1]) == "runtime" ? !runtime(argv[2])
                                                                  : 1;

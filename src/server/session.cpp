@@ -1,15 +1,15 @@
 #include "server/session.h"
 #include "engine/user_directory.h"
 #include "game/client_replication.h"
-#include "server/bots.h"
 #include "game/game_settings.h"
 #include "game/original/AI_Mgr.h"
 #include "game/original/FlagObjects.h"
 #include "game/world_validation.h"
 #include "net/transport.h"
+#include "server/bots.h"
 #include <algorithm>
-#include <chrono>
 #include <atomic>
+#include <chrono>
 
 namespace OpenBlood2
 {
@@ -21,6 +21,7 @@ namespace OpenBlood2
         game_.server.remote_audio_sink = {};
         game_.server.remote_effect_sink = {};
         game_.server.remote_stream_sink = {};
+        game_.server.remote_polygrid_sink = {};
         game_.server.remote_object_particle_sink = {};
     }
     bool ServerSession::start(const Config& config, std::string_view name, unsigned mode, std::string& error,
@@ -78,7 +79,8 @@ namespace OpenBlood2
         error.clear();
         if (!game_.initialize())
         {
-            error = "Cannot bind original server objects";            return false;
+            error = "Cannot bind original server objects";
+            return false;
         }
         game_.server.client_audio = nullptr;
         if (!game_.resources.mount_game(config, error) ||
@@ -111,6 +113,7 @@ namespace OpenBlood2
         request.game_type = DBYTE(mode_);
         request.filename = rotation_[index];
         stream_emitters_.clear();
+        polygrid_emitters_.clear();
         particle_emitters_.clear();
         game_.server.remote_object_particle_sink = [this](ObjectId owner, std::string_view name, unsigned type,
                                                           float scale, DVector offset, std::string& failure)
@@ -118,6 +121,9 @@ namespace OpenBlood2
         game_.server.remote_stream_sink =
             [this](ObjectId owner, const ParticleStreamSettings& settings, std::string& failure)
         { return capture_stream(owner, settings, failure); };
+        game_.server.remote_polygrid_sink =
+            [this](ObjectId owner, const PolyGridSettings& settings, std::string& failure)
+        { return capture_polygrid(owner, settings, failure); };
         // Installed before the load like the owner-bound hooks: an instant effect
         // published while the world loads has no recipient yet and is discarded,
         // instead of filling the dedicated server's never-advanced client pools.
@@ -179,6 +185,7 @@ namespace OpenBlood2
         game_.server.remote_audio_sink = {};
         game_.server.remote_effect_sink = {};
         game_.server.remote_stream_sink = {};
+        game_.server.remote_polygrid_sink = {};
         game_.server.remote_object_particle_sink = {};
         started_ = false; // A failed load cannot resume a partially destroyed world.
         if (!load_map((map_index_ + 1) % rotation_.size(), error))
@@ -320,6 +327,14 @@ namespace OpenBlood2
             if (target != frame.objects.end() && target->id == stream.owner)
                 target->particle_stream = stream.settings;
         }
+        prune_polygrids();
+        for (const auto& grid : polygrid_emitters_)
+        {
+            const auto target = std::lower_bound(frame.objects.begin(), frame.objects.end(), grid.owner.slot,
+                                                 [](const auto& object, auto slot) { return object.id.slot < slot; });
+            if (target != frame.objects.end() && target->id == grid.owner)
+                target->polygrid = grid.settings;
+        }
         prune_particles();
         for (const auto& particle : particle_emitters_)
         {
@@ -369,7 +384,8 @@ namespace OpenBlood2
         const auto step_started = std::chrono::steady_clock::now();
         bot_seconds += std::chrono::duration<double>(step_started - bots_started).count();
         update_match(); // Original server-shell decision precedes this tick's object updates.
-        if (!game_.step_server(ServerClock::step, [&](double seconds)
+        if (!game_.step_server(ServerClock::step,
+                               [&](double seconds)
                                {
                                    const auto t0 = std::chrono::steady_clock::now();
                                    const bool ok = advance_players(seconds, error) && apply_controls(error);

@@ -25,7 +25,7 @@ namespace OpenBlood2
             error = "Client world frame limit exceeded";
         else
         {
-            std::size_t streams = 0;
+            std::size_t streams = 0, grids = 0;
             std::array<std::uint64_t, 128> particles{};
             std::size_t particle_count = 0;
             ObjectId previous;
@@ -40,6 +40,11 @@ namespace OpenBlood2
                 if (object.particle_stream && (++streams > 128 || !valid_particle_stream(*object.particle_stream)))
                 {
                     error = "Invalid or excessive client particle stream descriptors";
+                    break;
+                }
+                if (object.polygrid && (++grids > 128 || !valid_polygrid(*object.polygrid)))
+                {
+                    error = "Invalid or excessive client PolyGrid descriptors";
                     break;
                 }
                 if (object.object_particles.size() > particles.size() - particle_count)

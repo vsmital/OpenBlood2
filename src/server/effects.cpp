@@ -1,3 +1,4 @@
+#include "engine/sprite.h"
 #include "engine/texture.h"
 #include "server/session.h"
 #include <algorithm>
@@ -32,6 +33,46 @@ namespace OpenBlood2
             return 0;
         stream_emitters_.push_back({owner, settings});
         return next_stream_++;
+    }
+    void ServerSession::prune_polygrids()
+    {
+        std::erase_if(polygrid_emitters_,
+                      [&](const auto& grid)
+                      {
+                          const auto* object = game_.objects.get(grid.owner);
+                          return !object || object->life != Life::Alive;
+                      });
+    }
+    std::uint64_t ServerSession::capture_polygrid(ObjectId owner, const PolyGridSettings& settings, std::string& error)
+    {
+        error.clear();
+        prune_polygrids();
+        const auto* object = game_.objects.get(owner);
+        if (!object || object->life != Life::Alive || !valid_polygrid(settings) || !next_polygrid_ ||
+            polygrid_emitters_.size() >= 128 ||
+            std::any_of(polygrid_emitters_.begin(), polygrid_emitters_.end(),
+                        [&](const auto& grid) { return grid.owner == owner; }))
+        {
+            error = "Invalid, duplicate or over-capacity server PolyGrid";
+            return 0;
+        }
+        // Keep the solo sprite admission without creating or advancing the surface:
+        // a missing authored sprite still fails here, like the local publication;
+        // A zero-area grid keeps its failed lookup (CPolyGridFX::Init).
+        std::shared_ptr<const Sprite> sprite;
+        if (!game_.objects.sprites)
+        {
+            error = "PolyGrid sprite store unavailable";
+            return 0;
+        }
+        if (!settings.sprite.empty() && !game_.objects.sprites->load(settings.sprite, sprite, error))
+        {
+            if (settings.dims.x != 0 && settings.dims.z != 0)
+                return 0;
+            error.clear();
+        }
+        polygrid_emitters_.push_back({owner, settings});
+        return next_polygrid_++;
     }
     void ServerSession::prune_particles()
     {

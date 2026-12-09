@@ -152,6 +152,12 @@ namespace OpenBlood2
                         error = "World patch changes an existing particle stream recipe";
                         return false;
                     }
+                    if (replacing && current.objects[left].polygrid &&
+                        (!object.polygrid || !same_polygrid(*current.objects[left].polygrid, *object.polygrid)))
+                    {
+                        error = "World patch changes an existing PolyGrid recipe";
+                        return false;
+                    }
                     if (replacing)
                         ++left;
                     next.objects.push_back(object);

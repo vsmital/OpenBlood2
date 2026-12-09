@@ -6,10 +6,6 @@
 using namespace OpenBlood2;
 namespace
 {
-    bool color(DVector v)
-    {
-        return physics_vector(v) && v.x >= 0 && v.y >= 0 && v.z >= 0 && v.x <= 255 && v.y <= 255 && v.z <= 255;
-    }
     DVector packed(DVector v)
     {
         return {float(unsigned(v.x) & 248), float(unsigned(v.y) & 252), float(unsigned(v.z) & 248)};
@@ -30,22 +26,6 @@ namespace
         return table;
     }
 } // namespace
-bool OpenBlood2::valid_polygrid(const PolyGridSettings& s)
-{
-    if (!physics_vector(s.dims) || s.dims.x < 0 || s.dims.z < 0 || s.dims.y < 0 || !color(s.color1) ||
-        !color(s.color2) || !std::isfinite(s.alpha) || s.alpha < 0 || s.alpha > 1 || s.polies < 4 || s.plasma > 1 ||
-        s.sprite.size() > 499 || s.sprite.find('\0') != std::string::npos)
-        return false;
-    for (unsigned i = 0; i < 2; ++i)
-        if (!std::isfinite(s.scale_min[i]) || !std::isfinite(s.scale_max[i]) || !std::isfinite(s.duration[i]) ||
-            !std::isfinite(s.pan[i]) || std::abs(s.pan[i]) > 1000000 || s.scale_min[i] <= 0 ||
-            s.scale_max[i] < s.scale_min[i] || s.scale_max[i] > 1000000 || std::abs(s.duration[i]) > 1000000)
-            return false;
-    for (auto rate : s.rates)
-        if (rate > 255)
-            return false;
-    return true;
-}
 bool CPolyGridFX::Init(const PolyGridSettings& s, SpriteStore& store, double now, std::string& failure)
 {
     failure.clear();

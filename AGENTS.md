@@ -51,6 +51,12 @@ late baselines and the original multiplayer stop grace. Recipes travel batched
 and counts instead of disconnecting. Solo publication paths are unchanged (the
 redirect hooks exist only in ServerSession).
 
+Protocol 25 adds the [network VolumeBrush surfaces](Documentation/contracts/multiplayer_contracts.md#network-volumebrush-surfaces-protocol-25-2026-12-09):
+the server captures PolyGrid settings per owner on reliable membership (no server surface),
+each client builds one original CPolyGridFX per owner, follows its pose/visibility and retires
+it with the owner. Preserve immutable recipes, the 128 cap, the solo sprite admission and
+untouched solo publication.
+
 Lot 7 (protocol 24) adds bounded LAN discovery on its own UDP 27889 socket. Schema-1
 offers are hints and joining keeps the full content admission. The desktop BLOODBATH
 hub, portable Host/Join pages and in-session controls now use the original menu

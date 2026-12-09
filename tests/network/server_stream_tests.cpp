@@ -58,7 +58,7 @@ namespace
         config.data_dir = path_from_utf8(data);
         Resources resources;
         CHECK(resources.mount_game(config, error));
-        unsigned maps = 0, emitters = 0, systems = 0;
+        unsigned maps = 0, emitters = 0, systems = 0, surfaces = 0;
         for (const auto& [path, resource] : resources.index())
         {
             const bool ctf = path.starts_with("worlds/multi/ctf_");
@@ -76,9 +76,10 @@ namespace
             CHECK(session.join(profile, a, error));
             WorldSnapshot first;
             CHECK(session.snapshot(a.player, first, error));
-            unsigned count = 0, system_count = 0;
+            unsigned count = 0, system_count = 0, grids = 0;
             for (const auto& o : first.objects)
             {
+                grids += o.polygrid.has_value();
                 const auto* object = game.objects.get(o.id);
                 CHECK(object);
                 const auto* stream = dynamic_cast<const CClientParticleStreamSFX*>(object->game.get());
@@ -97,10 +98,15 @@ namespace
             CHECK(session.join(profile, b, error));
             WorldSnapshot late;
             CHECK(session.snapshot(b.player, late, error));
-            unsigned late_count = 0;
+            unsigned late_count = 0, late_grids = 0;
             for (const auto& o : late.objects)
+            {
                 late_count += o.particle_stream.has_value();
-            CHECK(count == late_count);
+                late_grids += o.polygrid.has_value();
+            }
+            CHECK(count == late_count && grids == late_grids);
+            // VolumeBrush surfaces are client recipes only: the server builds none.
+            CHECK(game.server.polygrids.active.empty() && !game.server.polygrids.started);
             std::vector<std::uint8_t> bytes;
             WorldSnapshot decoded;
             CHECK(encode_world_snapshot(late, bytes) && decode_world_snapshot(bytes, decoded));
@@ -132,15 +138,16 @@ namespace
             CHECK(found != late.objects.end() && found->particle_stream && found->particle_stream->system);
             CHECK(session.leave(b.player));
             emitters += count;
+            surfaces += grids;
             systems += system_count;
             ++maps;
-            std::cout << path << ": emitters=" << count << ", systems=" << system_count
+            std::cout << path << ": emitters=" << count << ", systems=" << system_count << ", polygrids=" << grids
                       << ", late baseline and dynamic owner retirement passed\n"
                       << std::flush;
         }
-        CHECK(maps == 22 && emitters > 0);
-        std::cout << maps << " maps, " << emitters << " authored emitters (" << systems
-                  << " systems), no server cosmetic streams\n";
+        CHECK(maps == 22 && emitters > 0 && surfaces == 11);
+        std::cout << maps << " maps, " << emitters << " authored emitters (" << systems << " systems), " << surfaces
+                  << " PolyGrids, no server cosmetic streams or surfaces\n";
         return true;
     }
 } // namespace

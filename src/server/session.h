@@ -1,8 +1,8 @@
 #pragma once
 #include "client/network_collision.h"
 #include "client/world.h"
-#include "engine/navigation.h"
 #include "engine/multiplayer_rules.h"
+#include "engine/navigation.h"
 #include "game/server_adapter.h"
 #include "net/admission.h"
 #include "net/audio_events.h"
@@ -22,9 +22,9 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -40,8 +40,8 @@ namespace OpenBlood2
     struct BotLift
     {
         ObjectId door;
-        DVector low{}, high{};          // Door positions at the bottom and top stops.
-        DVector min{}, max{};           // Footprint (x/z) in world space.
+        DVector low{}, high{}; // Door positions at the bottom and top stops.
+        DVector min{}, max{};  // Footprint (x/z) in world space.
         float top_offset = 0;
         float call_seconds = 0, ride_seconds = 0, wait_seconds = 0;
         std::uint32_t from = 0, to = 0; // Graph nodes beside the bottom and the top.
@@ -51,8 +51,8 @@ namespace OpenBlood2
     // foot to the node by its top. No gravity inside: jump climbs, crouch descends.
     struct BotLadder
     {
-        DVector min{}, max{};               // World-space volume bounds.
-        std::uint32_t bottom = 0, top = 0;  // Graph nodes by the foot and by the top.
+        DVector min{}, max{};              // World-space volume bounds.
+        std::uint32_t bottom = 0, top = 0; // Graph nodes by the foot and by the top.
         // Where a body standing at the top level drops into the volume: the middle
         // of the open floor over it (a shaft can be barely wider than the body).
         DVector entry{};
@@ -65,7 +65,7 @@ namespace OpenBlood2
         DVector at{};                     // Stand position.
         std::uint32_t node = UINT32_MAX;  // Graph node nearest the stand.
         std::vector<std::uint32_t> guard; // Nodes around it in its region, walked while guarding.
-        ObjectId flag; // The team's flag (scenery can reuse the flag models: ctf_jam).
+        ObjectId flag;                    // The team's flag (scenery can reuse the flag models: ctf_jam).
     };
     struct BotMind;
     enum class BotObjective : std::uint8_t;
@@ -249,7 +249,7 @@ namespace OpenBlood2
         }
         // Brain (lot B3).
         std::uint64_t bot_sightings = 0, bot_shots = 0, bot_weapon_switches = 0, bot_item_goals = 0, bot_chases = 0;
-        std::uint64_t bot_alternate_shots = 0; // Ticks firing the alternate (part of bot_shots).
+        std::uint64_t bot_alternate_shots = 0;    // Ticks firing the alternate (part of bot_shots).
         std::uint64_t weapon_alternate_fires = 0; // Authoritative alternate fires, every player.
         std::uint64_t bot_escapes = 0, bot_item_approaches = 0, bot_items_abandoned = 0;
         // Hearing (B5): enemy sounds a bot perceived, and goals it took from them.
@@ -383,6 +383,15 @@ namespace OpenBlood2
         std::uint64_t next_stream_ = 1;
         void prune_streams();
         std::uint64_t capture_stream(ObjectId, const ParticleStreamSettings&, std::string&);
+        struct PolyGridEmitter
+        {
+            ObjectId owner;
+            PolyGridSettings settings;
+        };
+        std::vector<PolyGridEmitter> polygrid_emitters_;
+        std::uint64_t next_polygrid_ = 1;
+        void prune_polygrids();
+        std::uint64_t capture_polygrid(ObjectId, const PolyGridSettings&, std::string&);
         struct AudioSource
         {
             ObjectId owner, speaker;
@@ -426,18 +435,18 @@ namespace OpenBlood2
         // Primary world plus the static solid world models the graph was built against.
         ClientCollisionWorld bot_static_scene_;
         std::future<std::shared_ptr<BotNavigationJob>> bot_navigation_job_; // Generation in flight.
-        std::uint64_t bot_navigation_revision_ = 0; // Primary revision last attempted.
+        std::uint64_t bot_navigation_revision_ = 0;                         // Primary revision last attempted.
         bool bot_navigation_cache_ = true;
-        std::unordered_set<std::uint32_t> bot_blocked_edges_; // Edges a bot failed, per graph.
+        std::unordered_set<std::uint32_t> bot_blocked_edges_;    // Edges a bot failed, per graph.
         std::vector<std::vector<std::uint32_t>> bot_components_; // Node lists per strongly connected region.
-        std::vector<std::uint32_t> bot_region_; // Each node's region.
+        std::vector<std::uint32_t> bot_region_;                  // Each node's region.
         std::size_t bot_large_component_ = 0; // Components at least this big are roamed, not escaped.
-        std::unordered_map<std::uint32_t, bool> bot_edge_checks_; // Real-movement probe results.
-        std::vector<BotLift> bot_lifts_;                          // Rideable lifts of this graph.
-        std::unordered_map<std::uint32_t, std::size_t> bot_lift_edges_; // Lift edge index to bot_lifts_.
-        std::vector<BotLadder> bot_ladders_;                          // Climbable ladders of this graph.
+        std::unordered_map<std::uint32_t, bool> bot_edge_checks_;         // Real-movement probe results.
+        std::vector<BotLift> bot_lifts_;                                  // Rideable lifts of this graph.
+        std::unordered_map<std::uint32_t, std::size_t> bot_lift_edges_;   // Lift edge index to bot_lifts_.
+        std::vector<BotLadder> bot_ladders_;                              // Climbable ladders of this graph.
         std::unordered_map<std::uint32_t, std::size_t> bot_ladder_edges_; // Ladder edge index to bot_ladders_.
-        std::vector<ObjectId> bot_doors_; // Doors a body opens by use or touch (not lifts), left out of the graph.
+        std::vector<ObjectId> bot_doors_;      // Doors a body opens by use or touch (not lifts), left out of the graph.
         std::array<BotFlagBase, 2> bot_bases_; // CTF stands per team (index team - 1) of this graph.
         bool bot_bases_ready_ = false;
         std::uint64_t bot_bases_retry_ = 0; // Earliest tick of the next stand search.
@@ -448,7 +457,7 @@ namespace OpenBlood2
         bool spawn_bot(std::string& error, std::uint64_t* player = nullptr);
         void refill_bots();
         bool refresh_bot_navigation();
-        void add_bot_lifts(); // Lift links for a newly arrived graph (before its regions).
+        void add_bot_lifts();                           // Lift links for a newly arrived graph (before its regions).
         std::vector<ObjectId> bot_usable_doors() const; // Doors a body opens where it stands.
         bool plan_bot_route(Bot&, std::uint32_t goal);
         std::uint32_t bot_start_node(const Bot&) const; // Nearest node a body sweep reaches.

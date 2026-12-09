@@ -38,6 +38,8 @@ namespace OpenBlood2::Net
                    same_collision_metadata(a.collision, b.collision) &&
                    a.particle_stream.has_value() == b.particle_stream.has_value() &&
                    (!a.particle_stream || same_particle_stream(*a.particle_stream, *b.particle_stream)) &&
+                   a.polygrid.has_value() == b.polygrid.has_value() &&
+                   (!a.polygrid || same_polygrid(*a.polygrid, *b.polygrid)) &&
                    same_object_particles(a.object_particles, b.object_particles);
         }
         bool valid_patch(const WorldPatch& p)

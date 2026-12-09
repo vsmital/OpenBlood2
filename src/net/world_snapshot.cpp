@@ -5,6 +5,7 @@
 #include "net/collision_codec.h"
 #include "net/object_particle_codec.h"
 #include "net/particle_stream_codec.h"
+#include "net/polygrid_codec.h"
 #include "net/transport.h"
 #include <algorithm>
 #include <array>
@@ -62,6 +63,7 @@ namespace OpenBlood2::Net
             to.world_model_bound = from.world_model_bound;
             to.collision = from.collision;
             to.particle_stream = from.particle_stream;
+            to.polygrid = from.polygrid;
             to.object_particles = from.object_particles;
         }
         template <class To, class From> void copy_frame(To& to, const From& from)
@@ -172,7 +174,7 @@ namespace OpenBlood2::Net
         for (auto id : s.sky.objects)
             if (!identity(id))
                 return false;
-        std::size_t streams = 0;
+        std::size_t streams = 0, grids = 0;
         std::array<std::uint64_t, 128> particles{};
         std::size_t particle_count = 0;
         ObjectId previous;
@@ -202,6 +204,8 @@ namespace OpenBlood2::Net
                 !std::all_of(o.hidden_nodes.begin(), o.hidden_nodes.end(), [](auto n) { return n <= 1; }))
                 return false;
             if (o.particle_stream && (++streams > 128 || !valid_particle_stream(*o.particle_stream)))
+                return false;
+            if (o.polygrid && (++grids > 128 || !valid_polygrid(*o.polygrid)))
                 return false;
             std::uint64_t previous_particle = 0;
             if (o.object_particles.size() > particles.size() - particle_count)
@@ -278,6 +282,9 @@ namespace OpenBlood2::Net
                 w.u8(o.particle_stream.has_value());
                 if (o.particle_stream)
                     write_particle_stream(w, *o.particle_stream);
+                w.u8(o.polygrid.has_value());
+                if (o.polygrid)
+                    write_polygrid(w, *o.polygrid);
                 write_object_particles(w, o.object_particles);
             }
             write_effects(w, s.polygrids);
@@ -379,6 +386,15 @@ namespace OpenBlood2::Net
             {
                 o.particle_stream.emplace();
                 if (!read_particle_stream(r, *o.particle_stream))
+                    return false;
+            }
+            bool grid = false;
+            if (!read_bool(r, grid))
+                return false;
+            if (grid)
+            {
+                o.polygrid.emplace();
+                if (!read_polygrid(r, *o.polygrid))
                     return false;
             }
             if (!read_object_particles(r, o.object_particles))

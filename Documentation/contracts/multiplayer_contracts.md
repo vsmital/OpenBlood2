@@ -1801,6 +1801,30 @@ discarded instead of entering the dedicated server's never-advanced client pools
 Protocol bytes in the network tests come from `Net::protocol_version`.
 
 
+## Network VolumeBrush surfaces (protocol 25, 2026-12-09)
+
+The [PolyGrid continuation](../implementation/reports/m9_polygrid_network.md)
+delivers the original water/blood/acid surfaces (CPolyGridFX) to network clients:
+11 of the 22 retail multiplayer maps author one or two. The server's
+`remote_polygrid_sink`, installed before each map load, captures the published
+settings per owner (one per owner, 128 per world) instead of building a surface;
+it keeps the local sprite admission (a missing sprite fails, except on a zero-area
+grid). The settings ride the owner's reliable object membership like particle
+streams (`ObjectState::polygrid`, bounded by `valid_polygrid`), so a late joiner
+receives them with the baseline. They are immutable for the owner's lifetime: a
+patch that changes them is refused.
+
+Each client starts one local CPolyGridFX per owner when membership arrives, follows
+the owner's position and visibility, and retires it with the owner; a slot reused
+by a new generation starts a new surface. Failed starts are counted once and never
+retried; the session continues. The wave state starts locally at arrival: no past
+waves are replayed, and the shared per-world phases are each client's own. Solo
+publication, the original high-detail rules and the presentation path are
+unchanged.
+
+No retail multiplayer map authors a WarpGate, ClientLightFX or GlowingLight (all
+22 surveyed), so those families are still not delivered over the network.
+
 ## Host/Join menus and LAN discovery (2026-10-31)
 
 The retail desktop Main > BLOODBATH command opens the

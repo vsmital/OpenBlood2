@@ -5,6 +5,7 @@
 #include "engine/sprite.h"
 #include "game/object_particle_recipe.h"
 #include "game/particle_stream_settings.h"
+#include "game/polygrid_settings.h"
 #include <array>
 #include <optional>
 
@@ -42,6 +43,8 @@ namespace OpenBlood2
         ClientCollisionValues collision;
         // Immutable, owner-bound emitter; lifecycle shares reliable object membership.
         std::optional<ParticleStreamSettings> particle_stream;
+        // Immutable VolumeBrush surface (CPolyGridFX); same lifecycle as the stream.
+        std::optional<PolyGridSettings> polygrid;
         std::vector<ObjectParticleRecipe> object_particles;
     };
     struct ClientSky
