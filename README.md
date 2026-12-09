@@ -127,8 +127,11 @@ ports, Team/CTF rules and controls.
 
 Install CMake 3.28+, Ninja, Git, a C++20 compiler and the SDL platform
 development packages; on Linux, also the OpenSSL development files. On Windows,
-use an x64 Visual Studio developer shell. The first configure downloads pinned
-dependencies.
+use an x64 Visual Studio developer shell. With a non-English Visual Studio,
+install its English language pack and set `VSLANG=1033` before the first
+configure, or Ninja misses header changes (see
+[testing](Documentation/testing.md#non-english-msvc-and-ninja)). The first
+configure downloads pinned dependencies.
 
 ```sh
 cmake --preset dev
