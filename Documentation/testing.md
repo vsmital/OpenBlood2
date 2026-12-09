@@ -10,6 +10,22 @@ changes need link/path checks, not a game rebuild.
 ctest --preset dev -L headless
 ```
 
+### Non-English MSVC and Ninja
+
+Ninja learns each file's headers from `cl /showIncludes` notes, matched against
+the prefix CMake detected at configure time. With a non-English MSVC (seen with
+Czech Build Tools, 2026-12-09) the two disagree in encoding: CMake writes the
+prefix in the console code page, while `cl` prints the project's notes in UTF-8
+under Ninja. Ninja then records no header dependencies, and the notes appear in
+the build output (`Poznámka: Včetně souboru: …`). A changed header no longer
+rebuilds its users. Objects with two layouts of one class then crash tests at
+random with stack/heap corruption (0xC0000409, 0xC0000374).
+
+Install the English language pack for Visual Studio (Build Tools) and set
+`VSLANG=1033` before configuring, so the prefix is plain `Note: including file:`.
+Until then, do a clean rebuild (`cmake --build <dir> --clean-first`) after
+changing a header and before trusting test results.
+
 ## Private data and GPU
 
 ```sh
