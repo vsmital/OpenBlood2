@@ -156,3 +156,23 @@ sample is reused only at an unchanged centre; reusing it within a small
 movement would change the rendered light slightly. Decided 2026-12-09 (user):
 model lighting stays exact, sampled at the current centre every frame; speed it
 up only in ways that keep the result unchanged.
+
+Exact speed-ups measured the same day, none kept. In a Release build with
+symbols (joined, 268 fps), `ModelLighting::sample` is 7.3 % of the client
+frame: 5 % shadow rays (`WorldShade::blocked`) and 1.8 % the light term. On
+bb_bloodkeep a sampled model casts 2.3 rays, each about 39 box and 12 triangle
+tests, 2.0 µs.
+
+- Children ordered by entry distance and triangle edges stored at build:
+  answers identical on 29,341 segments, 2.0 µs per ray either way.
+- Skipping draws whose padded world box the segment misses: only the primary
+  world has shadow faces on these maps, so nothing is skipped.
+- Replacing the slab and triangle divisions by reciprocals would be faster
+  but changes results at the boundaries, so it is not exact.
+- Sampling on helper threads, then applying in entry order: lights bit for bit
+  identical to one thread (SubwayA, CityHub), but 0, 1 and 2 helpers all ran at
+  218-238 fps on this 4-thread machine, inside the run-to-run spread. At most
+  about 0.1 ms of a 4 ms frame is at stake.
+
+Model lighting is therefore not where exact time can be won; the rest of the
+frame (vertex staging and uploads, sprite batching, audio mixing) is larger.
