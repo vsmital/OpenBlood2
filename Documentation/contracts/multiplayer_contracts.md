@@ -1928,8 +1928,24 @@ code; a resource-only `cres.dll` is read, never executed).
 Nothing is downloaded: the content fingerprint hashes every mounted archive in mount order,
 the mods included (their descriptors carry a mod tag, so the base archives keep their
 retail bytes), so a client joins only with the same mods in the same order and is
-otherwise refused for content (`Reject::Content`). A map that uses classes the server does
-not support is refused when it loads, naming the classes, like any other world. Bots need
-no per-map data (`network.mod_maps` plays a generated mod map with two bots, a client with
-the mod joining and clients without it, or with a different mod, refused).
+otherwise refused for content (`Reject::Content`). Bots need no per-map data
+(`network.mod_maps` plays a generated mod map with two bots, a client with the mod joining
+and clients without it, or with a different mod, refused).
+
+Community maps were built with other editors and object sets (classes from other games,
+properties of another type, non-finite positions, files the pack does not ship). When a
+network game loads a world DAT served by a mod archive (`Resources::from_mod`), a source
+object the port cannot create (an unknown class, an invalid position or property, a refused
+setup, a missing model, sprite or sound) is left out as `EntryState::SkippedCustom` ("Skipped: custom map
+object", counted with the omissions, its reason kept in the entry detail) and any instance
+it left behind is removed, instead of refusing the map; reviewed omissions such as
+`MissingResource` keep their own state. Retail and Nightmares maps, local
+games (the same mod world in solo stays refused) and restores keep strict accounting;
+unreadable geometry still refuses the map. `network.mod_maps` covers both sides with a
+copy whose RandomSoundFX class is renamed. With the 2014 community megapack
+(`B2_MEGAPACK2014.REZ`, 76 maps) 73 maps start; three (`bb_badstreets`, `bb_roadhouse`,
+`bb_hang'em high2`) are refused by the DAT reader (root BSP). With two bots 72 run:
+`bb_polygontastic` loses every GameStartPoint (a `GameType` property of another type), and
+on 13 maps the bots' navigation graph exceeds its node, sample or probe limit, so they
+spawn but do not roam.
 

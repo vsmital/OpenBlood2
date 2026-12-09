@@ -28,6 +28,9 @@ namespace OpenBlood2
         // without a runtime instance, e.g. duplicate ambient SoundFX with an undefined distance.
         InvalidAuthoredPosition,
         SavedState, // Restore mode: not CF_ALWAYSLOAD; the object comes from the save or is gone.
+        // A network game on a map from a data mod: an object the port cannot create (unknown class,
+        // invalid position or property, refused setup, missing resource) is left out, counted.
+        SkippedCustom,
         Failed
     };
     const char* entry_state_name(EntryState state);

@@ -7,6 +7,7 @@
 #include "app/multiplayer_setup.h"
 #include "client/network_client.h"
 #include "game/game_settings.h"
+#include "game/world_validation.h"
 #include "server/network.h"
 #include "server/session.h"
 #include <algorithm>
@@ -210,6 +211,36 @@ namespace
         {
             ServerSession missing;
             CHECK(!missing.start(retail, "multi/bb_modcrypt", GAMETYPE_BLOODBATH, error, rules));
+            error.clear();
+        }
+        // A community map's object the port cannot create is left out in a network game only: a copy
+        // whose RandomSoundFX class is renamed to an unknown one plays over the network, counted as
+        // skipped, and stays refused when the same world loads as a local game.
+        {
+            const auto class_name = std::string_view("\x0d\0RandomSoundFX", 15);
+            const auto found = std::search(crypt.begin(), crypt.end(), class_name.begin(), class_name.end());
+            CHECK(found != crypt.end());
+            auto unknown = crypt;
+            unknown[std::size_t(found - crypt.begin()) + class_name.size() - 1] = 'Y';
+            const auto unknown_mod = directory / "unknown_maps.rez";
+            CHECK(write_mod(unknown_mod, "bb_modunknown", unknown));
+            Config custom = retail;
+            custom.overlays = {unknown_mod};
+            {
+                ServerSession network_game;
+                CHECK(network_game.start(custom, "multi/bb_modunknown", GAMETYPE_BLOODBATH, error, rules));
+                const auto& entries = network_game.game().entries;
+                CHECK(std::count_if(entries.begin(), entries.end(), [](const WorldEntry& e)
+                                    { return e.state == EntryState::SkippedCustom; }) == 1);
+                for (unsigned i = 0; i < 120; ++i)
+                    CHECK(network_game.tick(error));
+            }
+            auto local = std::make_unique<GameSession>();
+            CHECK(local->initialize() && local->resources.mount_game(custom, error));
+            WorldValidation local_report;
+            CHECK(!local->request_world("multi/bb_modunknown", error) ||
+                  !check_world_initialization(*local, local_report, error));
+            CHECK(local_report.unknown == 1);
             error.clear();
         }
         rules.bots = 2;

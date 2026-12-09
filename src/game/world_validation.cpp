@@ -93,7 +93,8 @@ namespace OpenBlood2
             report.failed += row.state == EntryState::Failed;
             report.omitted +=
                 row.state == EntryState::MissingWorldModel || row.state == EntryState::AbsentOriginalClass ||
-                row.state == EntryState::MissingResource || row.state == EntryState::InvalidAuthoredPosition;
+                row.state == EntryState::MissingResource || row.state == EntryState::InvalidAuthoredPosition ||
+                row.state == EntryState::SkippedCustom;
             report.entries.push_back(std::move(row));
         }
         if (!game.client_shell.ctf.error.empty())

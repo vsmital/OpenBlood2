@@ -105,6 +105,7 @@ namespace OpenBlood2
                     case EntryState::MissingResource:
                     case EntryState::InvalidAuthoredPosition:
                     case EntryState::MissingWorldModel:
+                    case EntryState::SkippedCustom:
                         ++next.omitted;
                         break;
                     case EntryState::Failed:

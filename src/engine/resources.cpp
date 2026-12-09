@@ -355,6 +355,16 @@ namespace OpenBlood2
         *this = std::move(next);
         return true;
     }
+    bool Resources::from_mod(std::string_view path) const
+    {
+        const auto* resource = find(path);
+        if (!resource)
+            return false;
+        for (const auto& mount : mounts_)
+            if (mount.role == MountRole::Mod && mount.path == resource->archive)
+                return true;
+        return false;
+    }
     const Resource* Resources::find(std::string_view path) const
     {
         std::string key;

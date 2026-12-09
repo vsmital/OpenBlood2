@@ -59,6 +59,8 @@ namespace OpenBlood2
                 return "Omitted: non-finite authored position";
             case EntryState::SavedState:
                 return "Restored from the save";
+            case EntryState::SkippedCustom:
+                return "Skipped: custom map object";
             case EntryState::Failed:
                 return "Creation failed";
         }
@@ -143,9 +145,14 @@ namespace OpenBlood2
                  "REZ exact-path resolution -> DAT v56 structural validation",
                  restore ? "CF_ALWAYSLOAD world properties -> original MID_PRECREATE / MID_INITIALUPDATE"
                          : "World properties -> original MID_PRECREATE / MID_INITIALUPDATE"};
+        // Community maps (a network game on a world DAT served by a data mod) were built with other
+        // editors and object sets; the port leaves out what it cannot create instead of refusing the
+        // map. Retail, Nightmares and every local game keep strict accounting.
+        const bool custom_map = !restore && network_game_type(request.game_type) && resources.from_mod(world_path);
         for (const auto& source : world.objects)
         {
             WorldEntry entry;
+            HOBJECT created = nullptr;
             // CF_NORUNTIME in original AppHeaders/engineobjects.c: these feed the
             // preprocessor and are not runtime classes missing from the adapter.
             if (editor_only_world_class(source.class_name))
@@ -214,6 +221,7 @@ namespace OpenBlood2
                     source.class_name == "Model" && resource_path(text("Filename"), model_path) &&
                     model_path == "models/worldobjects/shiklung1.abc" && !resources.find(model_path);
                 auto h = objects.create(type, {}, Creation::World, props);
+                created = h;
                 if (const auto* r = objects.get(h); r && r->life == Life::Alive)
                 {
                     if (missing_shiklung && !r->model_error.empty())
@@ -395,6 +403,16 @@ namespace OpenBlood2
                                 entry.state = EntryState::MissingResource;
                                 entry.detail = "Missing exact authored resource: " + *path + "; no path alias";
                             }
+            }
+            // Reviewed omissions (MissingResource and the others) keep their own state.
+            if (custom_map && (entry.state == EntryState::Failed || entry.state == EntryState::Unsupported))
+            {
+                if (const auto* r = objects.get(created); r && r->life == Life::Alive)
+                    server.RemoveObject(created);
+                entry.object = {};
+                entry.sound = 0;
+                entry.state = EntryState::SkippedCustom;
+                entry.detail = "Custom map object left out: " + entry.detail;
             }
             entries.push_back(std::move(entry));
         }

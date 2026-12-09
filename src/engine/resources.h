@@ -40,6 +40,8 @@ namespace OpenBlood2
         bool mount(const std::filesystem::path& path, std::string& error, MountRole role = MountRole::Base);
         bool mount_game(const Config& config, std::string& error);
         const Resource* find(std::string_view path) const;
+        // The resource resolves into an archive mounted with MountRole::Mod (it may override a base file).
+        bool from_mod(std::string_view path) const;
         // At most `limit` leading bytes (a header read); the whole resource by default.
         bool read(std::string_view path, std::vector<std::uint8_t>& bytes, std::string& error,
                   std::uint32_t limit = UINT32_MAX) const;
