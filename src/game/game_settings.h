@@ -29,14 +29,16 @@ constexpr bool team_game_type(unsigned type)
 {
     return type == GAMETYPE_TEAMPLAY || type == GAMETYPE_CTF;
 }
-// A normalized world path the network modes play: worlds/multi/bb_*.dat (Bloodbath and Team) or
-// ctf_*.dat (CTF), and with `addon` (the Nightmares edition) the same under worlds_ao/multi_ao/,
-// whose maps the original add-on server lists beside the retail ones. Names are lowercase
-// letters, digits, '_' and '-'; paths stay within 100 bytes.
+// A normalized (lowercase) world path the network modes play: a DAT under worlds/multi/ whose
+// name starts with "bb" (Bloodbath and Team) or "ctf" (CTF), and with `addon` (the Nightmares
+// edition) the same under worlds_ao/multi_ao/. This is the original server's level filter
+// (NetStart_FillLevelList, NetStart_IsOkToDisplayLevel: prefix only, any case), so custom maps
+// such as "bbtower" or "bb_hang'em high2" qualify. Names are printable ASCII without
+// separators or ':'; paths stay within 100 bytes.
 constexpr bool multiplayer_map_path(std::string_view path, unsigned mode, bool addon)
 {
     constexpr std::string_view retail = "worlds/multi/", nightmares = "worlds_ao/multi_ao/", extension = ".dat";
-    const std::string_view prefix = mode == GAMETYPE_CTF ? "ctf_" : "bb_";
+    const std::string_view prefix = mode == GAMETYPE_CTF ? "ctf" : "bb";
     std::size_t folder = 0;
     if (path.starts_with(retail))
         folder = retail.size();
@@ -49,7 +51,7 @@ constexpr bool multiplayer_map_path(std::string_view path, unsigned mode, bool a
     if (!name.starts_with(prefix))
         return false;
     for (const char c : name)
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+        if (c < ' ' || c > '~' || (c >= 'A' && c <= 'Z') || c == '/' || c == '\\' || c == ':')
             return false;
     return true;
 }

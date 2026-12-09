@@ -11,6 +11,7 @@
 #include "server/session.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -40,7 +41,14 @@ namespace
         CHECK(!multiplayer_map_path("worlds_ao/multi_ao/bb_techno.dat", GAMETYPE_BLOODBATH, false));
         CHECK(!multiplayer_map_path("worlds_ao/multi_ao/soc_kickthehead1.dat", GAMETYPE_BLOODBATH, true));
         CHECK(!multiplayer_map_path("worlds_ao/caleb1_cc_c.dat", GAMETYPE_BLOODBATH, true));
-        CHECK(!multiplayer_map_path("worlds/multi/bb_.dat", GAMETYPE_BLOODBATH, false));
+        // The original prefix-only filter: community names without '_' or with punctuation.
+        CHECK(multiplayer_map_path("worlds/multi/bbtower.dat", GAMETYPE_BLOODBATH, false));
+        CHECK(multiplayer_map_path("worlds/multi/bb_hang'em high2.dat", GAMETYPE_TEAMPLAY, false));
+        CHECK(multiplayer_map_path("worlds/multi/bb_2dm(castle).dat", GAMETYPE_BLOODBATH, false));
+        CHECK(!multiplayer_map_path("worlds/multi/ctfx.dat", GAMETYPE_BLOODBATH, false));
+        CHECK(multiplayer_map_path("worlds/multi/ctfx.dat", GAMETYPE_CTF, false));
+        CHECK(!multiplayer_map_path("worlds/multi/bb.dat", GAMETYPE_BLOODBATH, false));
+        CHECK(!multiplayer_map_path("worlds/multi/b.dat", GAMETYPE_BLOODBATH, false));
         CHECK(!multiplayer_map_path("worlds/multi/bb_Crypt.dat", GAMETYPE_BLOODBATH, false));
         CHECK(!multiplayer_map_path("worlds/multi/bb_../x.dat", GAMETYPE_BLOODBATH, false));
         CHECK(!multiplayer_map_path("worlds/multi/bb_crypt.dat", GAMETYPE_SINGLE, false));
@@ -257,6 +265,58 @@ namespace
                      "client with the same mod; clients without it or with a different mod refused for content\n";
         return true;
     }
+    // Diagnostic (not registered): every multiplayer map a mod archive adds, started on a server
+    // with that mod and simulated for five seconds; with bots > 0 also until their navigation
+    // graph and 20 s more. Prints one line per map and passes only when every map runs.
+    bool pack(const char* data, const char* archive, bool nightmares, unsigned bots)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        config.nightmares = nightmares;
+        config.overlays = {std::filesystem::absolute(path_from_utf8(archive))};
+        Resources mod;
+        CHECK(mod.mount(config.overlays.front(), error));
+        std::vector<std::pair<std::string, unsigned>> maps;
+        for (const auto& [path, entry] : mod.index())
+            for (const unsigned mode : {unsigned(GAMETYPE_BLOODBATH), unsigned(GAMETYPE_CTF)})
+                if (multiplayer_map_path(path, mode, nightmares))
+                    maps.emplace_back(path, mode);
+        std::size_t passed = 0;
+        for (const auto& [path, mode] : maps)
+        {
+            MultiplayerRules rules;
+            rules.end = MatchEnd::Never;
+            rules.bots = bots;
+            ServerSession session;
+            std::string failure;
+            const auto started = std::chrono::steady_clock::now();
+            bool ok = session.start(config, path, mode, failure, rules);
+            for (unsigned i = 0; ok && i < 300; ++i)
+                ok = session.tick(failure);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(240);
+            while (ok && bots && !session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+                ok = session.tick(failure);
+            for (unsigned i = 0; ok && bots && i < 60 * 20; ++i)
+                ok = session.tick(failure);
+            std::vector<std::string> warnings = session.take_warnings();
+            const double seconds =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            std::cout << (ok ? "OK   " : "FAIL ") << path << (mode == GAMETYPE_CTF ? " (CTF)" : "") << " "
+                      << int(seconds) << " s";
+            if (ok && bots)
+                std::cout << ", navigation " << session.bot_navigation_builds << ", routes " << session.bot_routes
+                          << ", shots " << session.bot_shots << ", bot failures " << session.bot_failures;
+            if (!ok)
+                std::cout << ": " << failure;
+            for (const auto& warning : warnings)
+                std::cout << "\n     warning: " << warning;
+            std::cout << std::endl;
+            passed += ok;
+        }
+        std::cout << passed << " of " << maps.size() << " maps run" << std::endl;
+        return passed == maps.size();
+    }
 } // namespace
 int main(int argc, char** argv)
 {
@@ -267,6 +327,11 @@ int main(int argc, char** argv)
         return join(argv[2]) ? 0 : 1;
     if (argc == 3 && mode == "bots")
         return bots(argv[2]) ? 0 : 1;
+    if (argc >= 4 && argc <= 6 && mode == "pack")
+        return pack(argv[2], argv[3], argc > 4 && std::string_view(argv[4]) == "nightmares",
+                    argc > 5 ? unsigned(std::atoi(argv[5])) : 0)
+                   ? 0
+                   : 1;
     if (argc == 4 && mode == "mods")
         return mods(argv[2], argv[3]) ? 0 : 1;
     return 1;

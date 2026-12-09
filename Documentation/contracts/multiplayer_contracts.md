@@ -1896,9 +1896,12 @@ A Nightmares server (`--nightmares` on `blood2-server`, or hosting from the Nigh
 edition's BLOODBATH hub) mounts the retail set plus `BLOOD2NM.REZ` and plays the add-on's
 four Bloodbath maps `worlds_ao/multi_ao/bb_techno`, `bb_sewers`, `bb_dungeon` and
 `bb_grayskull` beside the retail `worlds/multi/` maps, like the original add-on server's
-`Multi_ao` level list. `multiplayer_map_path` is the one rule for a playable map: a
-lowercase `bb_` (Bloodbath, Team) or `ctf_` (CTF) DAT under `worlds/multi/`, or with the
-add-on under `worlds_ao/multi_ao/`, at most 100 bytes. The server rotation, the host
+`Multi_ao` level list. `multiplayer_map_path` is the one rule for a playable map: a DAT
+under `worlds/multi/` (or with the add-on `worlds_ao/multi_ao/`) whose normalized name
+starts with `bb` (Bloodbath, Team) or `ctf` (CTF), the original server's prefix-only filter
+(`NetStart_IsOkToDisplayLevel`), so community names such as `bbtower` or
+`bb_hang'em high2` qualify; names are printable ASCII without separators or `:`, paths at
+most 100 bytes. The server rotation, the host
 page's map list and the join offer all use it; the soccer maps (`soc_*`, `GAMETYPE_SOCCER`)
 and the add-on campaign worlds are never offered.
 
@@ -1916,8 +1919,8 @@ later lots (N10). Bots need no per-map data and play every add-on map
 
 Data-only REZ mods (the setup screen's mod list, `--rez PATH` on `blood2` and on
 `blood2-server`) are allowed in multiplayer, with the retail or the Nightmares edition.
-Their maps follow the same `multiplayer_map_path` rule: a lowercase `bb_`/`ctf_` DAT under
-`worlds/multi/` (letters, digits, `_`, `-`) is listed on the host page, accepted by the
+Their maps follow the same `multiplayer_map_path` rule: a `bb`/`ctf` DAT under
+`worlds/multi/` is listed on the host page, accepted by the
 server rotation and offered to joining clients; a mod may also replace a retail map at the
 same path. Mod mounting keeps its existing checks (absolute `.rez`, at most 24, no game
 code; a resource-only `cres.dll` is read, never executed).
