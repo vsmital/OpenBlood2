@@ -153,5 +153,6 @@ same setup:
 What remains is client rendering preparation, the same in both cases. The
 largest item, model lighting, resamples every moving model each frame because a
 sample is reused only at an unchanged centre; reusing it within a small
-movement would change the rendered light slightly and is left to a lighting
-decision.
+movement would change the rendered light slightly. Decided 2026-12-09 (user):
+model lighting stays exact, sampled at the current centre every frame; speed it
+up only in ways that keep the result unchanged.
