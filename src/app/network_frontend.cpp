@@ -20,6 +20,7 @@
 #include "net/address.h"
 #include "net/character_files.h"
 #include "net/discovery.h"
+#include "server/host_thread.h"
 #include "server/network.h"
 #include <algorithm>
 #include <backends/imgui_impl_sdl3.h>
@@ -259,7 +260,14 @@ namespace OpenBlood2
             !client.audio().mixer.open_output(error))
             return failed();
         client.audio().mixer.output_lead = AudioMixer::interactive_output_lead;
-        ServerClock server_clock;
+        // The host's server runs on its own thread from here on (host_thread.h);
+        // this loop reaches it only through the HostThread members.
+        std::unique_ptr<HostThread> host;
+        if (server)
+        {
+            host = std::make_unique<HostThread>(*server, *network);
+            host->start();
+        }
         auto previous = NetworkClient::Clock::now();
         bool paused = false, leaving = false, captured = false;
         std::uint64_t entered_world = 0, weapon_wait_seen = 0, weapon_frames_seen = 0;
@@ -326,11 +334,12 @@ namespace OpenBlood2
                     add(leave_option, "network.leave_game", "Leave game");
             }
             // The host may add or remove server-hosted bots while the game runs.
-            if (ready && !leaving && server && network_game_type(server->mode()))
+            if (const auto status = host ? host->status() : HostThread::Status{};
+                ready && !leaving && host && network_game_type(status.mode))
             {
-                if (server->player_count() < Net::max_players)
+                if (status.players < Net::max_players)
                     add(add_bot_option, "network.add_bot", "Add bot");
-                if (server->bot_count())
+                if (status.bots)
                     add(remove_bot_option, "network.remove_bot", "Remove bot");
             }
             if (ready && !leaving)
@@ -395,15 +404,12 @@ namespace OpenBlood2
                     else if (command.action == MenuAction::MultiplayerOption && command.option == leave_option &&
                              !leave())
                         return failed();
-                    else if (command.action == MenuAction::MultiplayerOption && server &&
+                    else if (command.action == MenuAction::MultiplayerOption && host &&
                              (command.option == add_bot_option || command.option == remove_bot_option))
                     {
-                        // Between network pumps: no simulation step is running.
-                        std::string bot_error;
-                        const bool changed = command.option == add_bot_option ? server->add_bot(bot_error)
-                                                                               : server->remove_bot(bot_error);
-                        if (!changed)
-                            spdlog::warn("Bot change refused: {}", bot_error);
+                        // Applied by the server thread between its network pumps; the
+                        // rows follow its published counts, and a refusal is logged.
+                        host->request_bot_change(command.option == add_bot_option);
                         sync_menu();
                     }
                     else if (command.action == MenuAction::Settings && settings.subtitles != menu.settings.subtitles)
@@ -441,22 +447,17 @@ namespace OpenBlood2
             const double seconds = std::chrono::duration<double>(now - previous).count();
             previous = now;
             // Focus and menus gate commands only; neither suspends the server.
-            if (server)
+            if (host)
             {
-                unsigned ticks = 0;
-                if (!server_clock.advance(seconds, ticks))
-                {
-                    error = "Invalid host clock";
+                if (host->failed(error))
                     return failed();
-                }
-                const auto server_start = NetworkClient::Clock::now();
-                for (unsigned i = 0; i < ticks; ++i)
-                    if (!server->tick(error))
-                        return failed();
-                interval.ticks += ticks;
-                interval.server += ms(server_start);
-                if (!network->pump(now, error))
-                    return failed();
+                for (const auto& message : host->take_messages())
+                    spdlog::warn("{}", message);
+                std::uint64_t ticks = 0;
+                double spent = 0;
+                host->take_cost(ticks, spent);
+                interval.ticks += unsigned(ticks);
+                interval.server += spent; // On the server thread, not in this frame.
             }
             const bool play_blocked = menu.active || leaving;
             controls.enabled = !play_blocked;
@@ -476,15 +477,17 @@ namespace OpenBlood2
             const auto client_start = NetworkClient::Clock::now();
             if (!client.update(now, input, controls.enabled && controls.focused, error, {fire.primary, fire.alternate}))
             {
-                if (server)
-                {
-                    std::optional<Net::WeaponFrameAck> ack;
-                    server->weapon_frame_ack(client.joined().player, ack);
-                    spdlog::error(
-                        "Host clock: ticks={}, discarded={}, state_updates={}, state_drops={}, local_processed={}",
-                        server->ticks(), server_clock.discarded_ticks(), network->state_updates, network->state_drops,
-                        ack ? ack->sequence : 0);
-                }
+                if (host)
+                    host->inspect(
+                        [&](ServerSession& session, ServerNetwork& hosted, const ServerClock& clock)
+                        {
+                            std::optional<Net::WeaponFrameAck> ack;
+                            session.weapon_frame_ack(client.joined().player, ack);
+                            spdlog::error("Host clock: ticks={}, discarded={}, state_updates={}, state_drops={}, "
+                                          "local_processed={}",
+                                          session.ticks(), clock.discarded_ticks(), hosted.state_updates,
+                                          hosted.state_drops, ack ? ack->sequence : 0);
+                        });
                 return failed();
             }
             interval.client += ms(client_start);
@@ -684,8 +687,9 @@ namespace OpenBlood2
             if (const double span = ms(interval.start); span >= 30000)
             {
                 const double n = interval.frames;
-                spdlog::info("Network performance: {:.1f} fps, frame worst {:.1f} ms; per frame server {:.2f} ms "
-                             "({} ticks), client {:.2f} ms, scene {:.2f} ms",
+                // The host's server time is spent on its own thread (per frame for comparison).
+                spdlog::info("Network performance: {:.1f} fps, frame worst {:.1f} ms; per frame server thread "
+                             "{:.2f} ms ({} ticks), client {:.2f} ms, scene {:.2f} ms",
                              n * 1000 / span, interval.worst, interval.server / n, interval.ticks, interval.client / n,
                              interval.scene / n);
                 interval = {};
@@ -695,6 +699,8 @@ namespace OpenBlood2
             DisplayOptions::pace(frame_start, settings.fps_limit);
         }
         controls.release_mouse();
+        if (host && !host->stop(error))
+            return failed();
         if (network && !network->close())
         {
             error = "Cannot close hosted game";
@@ -721,7 +727,7 @@ namespace OpenBlood2
         spdlog::info("Weapon input: frames={}, waiting_ticks={}", client.weapon_frames, client.weapon_wait_ticks);
         if (server)
             spdlog::info("Host stopped: ticks={}, discarded_ticks={}, admitted={}, departed={}, rotations={}",
-                         server->total_ticks(), server_clock.discarded_ticks(), network->admitted, network->departed,
+                         server->total_ticks(), host->clock().discarded_ticks(), network->admitted, network->departed,
                          server->rotations);
         error = leaving ? std::string{} : client.reason();
         return 0;

@@ -247,7 +247,7 @@ if(BLOOD2_BUILD_CLIENT)
 endif()
 blood2_project_options(blood2_game)
 
-add_library(blood2_server_runtime STATIC src/server/effects.cpp src/server/audio.cpp src/server/session.cpp src/server/bots.cpp src/server/bot_brain.cpp src/server/bot_think.cpp src/server/network.cpp src/server/player_movement.cpp src/server/player_events.cpp src/server/player_camera.cpp src/server/player_weapons.cpp src/server/player_commands.cpp src/server/player_fire.cpp)
+add_library(blood2_server_runtime STATIC src/server/effects.cpp src/server/audio.cpp src/server/session.cpp src/server/bots.cpp src/server/bot_brain.cpp src/server/bot_think.cpp src/server/network.cpp src/server/host_thread.cpp src/server/player_movement.cpp src/server/player_events.cpp src/server/player_camera.cpp src/server/player_weapons.cpp src/server/player_commands.cpp src/server/player_fire.cpp)
 target_link_libraries(blood2_server_runtime PUBLIC blood2_game blood2_net blood2_client_control)
 blood2_project_options(blood2_server_runtime)
 if(BLOOD2_BUILD_SERVER)

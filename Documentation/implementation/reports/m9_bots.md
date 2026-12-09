@@ -27,7 +27,8 @@ Reported from manual play, tracked here until done:
    lighting; about 116–130 fps against about 980 fps with no other players.
    Partly done: pose batching, sprite batching and silent-voice mixing
    ([client frame cost](client_frame_cost.md)); model lighting remains.
-   Hosting in-process adds about 12 %.
+   The in-game host's server now runs on its own thread (2026-12-09): hosting
+   with 6 bots went from 118-146 to 276 fps.
 
 Other known gaps (alternate fire, item use, world-model floors, ladders, Team
 and CTF goals) are listed in each lot's known limits below. Team regrouping was

@@ -1,6 +1,7 @@
 #include "client/audio.h"
 #include "engine/collision.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <set>
@@ -11,7 +12,8 @@ namespace OpenBlood2
     {
         error.clear();
         // Independent of server allocations, and never reused after a world/session reset.
-        static SoundId next_effect = client_sound_id_begin;
+        // Atomic: a playable host's server runs on its own thread (host_thread.h).
+        static std::atomic<SoundId> next_effect{client_sound_id_begin};
         AudioVoice voice;
         SoundRequest request;
         static_cast<SoundParameters&>(request) = parameters;
@@ -19,7 +21,7 @@ namespace OpenBlood2
             error = "Client cosmetic sound has no world";
         else if (parameters.loop || parameters.streaming || parameters.space != SoundSpace::Spatial)
             error = "Client sound requires a buffered spatial one-shot";
-        else if (mixer.voices_.size() >= 128 || next_effect == std::numeric_limits<SoundId>::max())
+        else if (mixer.voices_.size() >= 128 || next_effect.load() == std::numeric_limits<SoundId>::max())
             error = "Client cosmetic sound capacity exhausted";
         else if (!mixer.prepare_voice(resources, request, position, voice, error, true))
         {

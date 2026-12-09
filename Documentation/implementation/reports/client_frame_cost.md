@@ -112,3 +112,30 @@ and one byte under the limit; `network.wire_collision` checks
 `world_snapshot_fits` against a real encode on valid, malformed and growing
 worlds past the 1 MiB limit; `world.rez_structure` checks `valid_resource_path`
 against `resource_path` on fixed cases and 20,000 random paths.
+
+## The host's server on its own thread (2026-12-09)
+
+Same machine, `dev` build, `multi/bb_bloodkeep`, 6 bots at skill 3, vsync off
+(the measurement user directory copies the player's preferences with `vsync=0`;
+earlier runs used the real preferences, and vsync may explain why the frame rate
+stayed at 123-127 fps after the 2026-12-03 changes).
+
+- **Joined to a dedicated server**: 186 fps. Per frame the client spends 1.0 ms
+  in the network client and 3.9 ms preparing and recording the scene. The
+  largest items are model lighting (10 % inclusive, two thirds of it shadow
+  rays), particle systems (8 %), CPU skinning poses (8 %) and GPU registry
+  uploads (4 %); no single item dominates any more.
+- **In-game host**: the server ticked inline in the frontend loop, 2.5-3.4 ms of
+  each 7-8.5 ms frame (118-146 fps). It now runs on its own thread
+  (`server/host_thread.{h,cpp}`, see the
+  [multiplayer contracts](../../contracts/multiplayer_contracts.md#scope-and-preservation)):
+  **276 fps**, with the server thread spending 0.86 ms per frame of its own
+  time and still ticking at 60 Hz (1,799 ticks in 30 s). Session warnings,
+  which the inline host never drained, are now logged.
+
+`network.host_thread` checks bot requests through the thread, the published
+counts, 60 Hz ticking on its own, the refusal message and handing the session
+back after `stop`. The full suite passed except `network.ctf_capture_processes`
+under `-j 6` load, which passes serially.
+
+What remains is client rendering preparation, the same in both cases.

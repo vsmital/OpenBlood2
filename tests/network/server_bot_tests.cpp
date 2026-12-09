@@ -12,6 +12,7 @@
 #include "game/original/WeaponDefs.h"
 #include "server/bot_brain.h"
 #include "server/bots.h"
+#include "server/host_thread.h"
 #include "server/session.h"
 #include "engine/atomic_file.h"
 #include "engine/resources.h"
@@ -27,6 +28,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <thread>
 using namespace OpenBlood2;
 using namespace OpenBlood2::Net;
 #define CHECK(x)                                                                                                       \
@@ -1087,6 +1089,62 @@ namespace
         CHECK(session.bot_mines_laid > 0);
         CHECK(session.bot_failures == 0 && session.movement_failures == 0 && session.control_failures == 0);
         std::cout << "Retail bot item use: medkits, remote and proximity bombs passed" << std::endl;
+        return true;
+    }
+    // The playable host's server thread (HostThread): bot changes requested from
+    // this thread are applied by it, the published counts follow, it ticks at
+    // 60 Hz on its own, and once stopped the session is usable here again.
+    bool host_thread(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.bots = 2;
+        rules.end = MatchEnd::Never;
+        ServerSession session;
+        CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+        ServerNetwork network(session);
+        network.lan_discovery = false;
+        CHECK(network.listen("127.0.0.1", 0, unsigned(Net::max_players), error));
+        HostThread host(session, network);
+        host.start();
+        CHECK(host.status().bots == 2 && host.status().mode == GAMETYPE_BLOODBATH);
+        const auto wait_for = [&](std::size_t bots)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+            while (host.status().bots != bots && std::chrono::steady_clock::now() < deadline && !host.failed(error))
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            return host.status().bots == bots;
+        };
+        host.request_bot_change(true);
+        CHECK(wait_for(3));
+        host.request_bot_change(false);
+        host.request_bot_change(false);
+        CHECK(wait_for(1));
+        host.request_bot_change(false);
+        host.request_bot_change(false); // No bot left: refused, logged as a message.
+        CHECK(wait_for(0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto messages = host.take_messages();
+        CHECK(std::any_of(messages.begin(), messages.end(),
+                          [](const std::string& m) { return m.find("Bot change refused") == 0; }));
+        std::uint64_t ticks = 0;
+        double spent = 0;
+        host.take_cost(ticks, spent);
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        host.take_cost(ticks, spent);
+        std::cout << "Host thread: " << ticks << " ticks in 2 s, " << spent << " ms" << std::endl;
+        CHECK(ticks >= 100 && ticks <= 140);
+        std::uint64_t seen = 0;
+        host.inspect([&](ServerSession& s, ServerNetwork&, const ServerClock&) { seen = s.total_ticks(); });
+        CHECK(seen > 0);
+        CHECK(host.stop(error));
+        CHECK(!host.failed(error));
+        const auto before = session.total_ticks();
+        CHECK(session.tick(error) && session.total_ticks() == before + 1);
+        CHECK(network.close());
+        std::cout << "Host thread passed" << std::endl;
         return true;
     }
     // Mine avoidance: four skill-4 bots on bb_crypt with an armed proximity bomb
@@ -2264,6 +2322,8 @@ int main(int argc, char** argv)
         return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "loadouts")
         return loadouts(argv[2]) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "host_thread")
+        return host_thread(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "mines")
         return mines(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "items")

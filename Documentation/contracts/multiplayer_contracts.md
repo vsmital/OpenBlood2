@@ -10,7 +10,22 @@ Retail The Chosen: Bloodbath, then Team and CTF; IPv4 LAN discovery and direct
 address connections; one shared simulation for a playable host and a console
 dedicated server. Initial capacity is 16 players including the host. Desktop
 Linux/Windows/macOS qualification is separate from compiling mobile/Quest.
-Commercial data remain external. No retail wire compatibility, downloads, mods,
+Commercial data remain external.
+
+The playable host's server runs on its own thread (`HostThread`, 2026-12-09)
+with the dedicated server's loop (ServerClock ticks, one network pump, a 1 ms
+sleep); its client still joins through ENet. While it runs, the frontend reaches
+the session only through `HostThread`: published player/bot counts and mode for
+the menu, bot add/remove requests applied by the thread between pumps (refusals
+and session warnings come back as log messages), its tick cost for the
+performance log, a locked `inspect` for failure diagnostics, and `stop` (joined
+before the network closes or the session is destroyed). Server and client share
+no mutable state: the SDK globals are bound only by the server, ENet start-up is
+locked, the log sink is locked, and the client's cosmetic sound ids are atomic.
+Preserve these boundaries; any new frontend access to the session goes through
+`HostThread`.
+
+No retail wire compatibility, downloads, mods,
 demo, Nightmares/Soccer, cooperative campaign, spectator role, multiplayer saves,
 master server, relay/NAT traversal or host migration is introduced.
 
