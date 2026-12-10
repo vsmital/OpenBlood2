@@ -45,6 +45,9 @@ engine (SDL3/SDL_GPU). This is a fork of
   ammunition. Players and bots both use them, so Tesla, Minigun, Death Ray,
   Voodoo, Orb and Life Leech are in play. Key 1 is the knife; the file's nine
   slots are keys 2–0.
+- **Nightmares and custom maps.** Network games also run on the four Bloodbath
+  maps of the *Nightmares* add-on and on community maps from REZ mods, bots
+  included (see [below](#nightmares-and-custom-maps)).
 
 ## Play
 
@@ -117,6 +120,51 @@ The file is read whenever a match starts, on the graphical host or
 1.reaction=2.0
 5.vision=10000
 ```
+
+### Nightmares and custom maps
+
+**Nightmares add-on.** Your Blood II folder needs `BLOOD2NM.REZ` from the add-on.
+In the setup screen (or **Options** > **SETUP**), tick **Launch Nightmares** under
+the folder's *The Chosen* row. From the command line, add `--nightmares` to
+`blood2` or `blood2-server`. The host page then lists the add-on maps beside the
+retail ones: `worlds_ao/multi_ao/bb_techno`, `bb_sewers`, `bb_dungeon` and
+`bb_grayskull`. Everyone must play the same edition; a server refuses players of
+the other one.
+
+```sh
+blood2-server --data-dir "/path/to/Blood II" --nightmares --world worlds_ao/multi_ao/bb_techno --bots 6
+```
+
+**Custom maps.** A map pack is a REZ archive holding its maps in `Worlds\Multi`;
+names starting with `BB` play as Bloodbath or Team, names starting with `CTF` as CTF.
+- Put the `.rez` file in a `mods` folder inside your Blood II folder. The setup
+  screen lists it, disabled; tick it to load it. You can also add a file from
+  anywhere with the setup screen, or pass `--rez <absolute path>` to `blood2` or
+  `blood2-server` (repeat it for several packs).
+- The host page lists the pack's maps. On the command line, name them like
+  retail maps, in quotes when they contain spaces or brackets: `--world multi/bb_darock`.
+- Nothing is downloaded: every player needs the same packs, in the same order.
+  A player with a missing or different pack is refused when joining.
+- Community maps were made with other editors. Objects OpenBlood2 can't create
+  (unknown classes, broken positions, missing files) are left out of the map,
+  so a map may lack a decoration, sound or pickup. A map whose geometry can't be
+  read is refused when it starts.
+- A bot match on a large map for the first time can take up to about a minute
+  before the bots move, while their navigation graph is built. It is cached for
+  later games.
+
+**The 2014 megapack.** `B2_MEGAPACK2014.REZ` (76 maps, made for Nightmares) is a
+large collection of community maps. 72 of them play, bots included. The other
+four don't (`bb_badstreets`, `bb_roadhouse` and `bb_hang'em high2` can't be read,
+and `bb_polygontastic` has no usable spawn point). [rezfilter](https://github.com/vsmital/rezfilter)
+(Python 3) writes a copy of the pack without them:
+
+```sh
+python rezfilter.py B2_MEGAPACK2014.REZ B2_MEGAPACK2014_PLAYABLE.REZ "worlds/multi/bb_badstreets.dat" "worlds/multi/bb_roadhouse.dat" "worlds/multi/bb_hang'em high2.dat" "worlds/multi/bb_polygontastic.dat"
+```
+
+Then use `B2_MEGAPACK2014_PLAYABLE.REZ` as the mod instead of the original, and
+give the same file to everyone who joins.
 
 Releases are pre-releases tagged `v<upstream version>-bots.<n>`. Each release lists
 its changes; full multiplayer qualification is still in progress upstream. See
