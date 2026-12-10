@@ -88,6 +88,7 @@ namespace OpenBlood2
                 }
                 for (auto& warning : session_.take_warnings())
                     messages_.push_back(std::move(warning));
+                session_.take_chat(); // The host reads chat in its own client.
                 players_ = session_.player_count();
                 bots_ = session_.bot_count();
                 mode_ = session_.mode();

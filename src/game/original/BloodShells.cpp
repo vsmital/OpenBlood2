@@ -1248,12 +1248,46 @@ bool CBloodServerShell::OnMessage(HCLIENT client, const OpenBlood2::PlayerContro
 }
 bool CBloodServerShell::OnMessage(HCLIENT client, const OpenBlood2::PlayerText& message)
 {
-    // Original CMSG_PLAYERMESSAGE single-player branch: prefix ':' and echo locally.
-    if (!Player(client) || message.text.empty() || message.text.size() > 79 ||
-        server_.IsMultiplayerGame()) // Server shell GetGameType() != GAMETYPE_SINGLE.
+    auto* player = Player(client);
+    if (!player || message.text.empty() || message.text.size() > 79)
         return false;
     for (unsigned char c : message.text)
         if (c < 32 || c > 126)
             return false;
-    return server_.SendToClient(client, OpenBlood2::PlayerText{":" + message.text}) == DE_OK;
+    // Original CMSG_PLAYERMESSAGE single-player branch: prefix ':' and echo locally.
+    if (!server_.IsMultiplayerGame()) // Server shell GetGameType() != GAMETYPE_SINGLE.
+        return server_.SendToClient(client, OpenBlood2::PlayerText{":" + message.text}) == DE_OK;
+    // Multiplayer: "<name>:" then the text with %n replaced by the name. %k/%s
+    // expand m_hstrWhoIKilledLast/m_hstrWhoKilledMeLast, which the source never
+    // assigns, so they expand to nothing; any other %x is kept. The source's
+    // unchecked 255-byte msgbuf is bounded at the 127 bytes a message line holds.
+    const auto* name = server_.GetStringData(player->GetPlayerName());
+    const std::string_view own = name ? name : "";
+    std::string line = std::string(own) + ":";
+    const auto& text = message.text;
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] != '%')
+            line += text[i];
+        else if (i + 1 == text.size())
+            line += '%';
+        else
+        {
+            const char c = text[++i];
+            if (c == 'n' || c == 'N')
+                line += own;
+            else if (c != 'k' && c != 'K' && c != 's' && c != 'S')
+                line.append(text, i - 1, 2);
+        }
+    }
+    if (line.size() > 127)
+        line.resize(127);
+    chat_lines.push_back(line); // SendBlood2ServConsoleMessage.
+    // SMSG_CONSOLEMESSAGE_ALL: every client, dead and observing ones too.
+    bool sent = true;
+    for (auto next : {server_.GetNextObject, server_.GetNextInactiveObject})
+        for (auto h = next(nullptr); h; h = next(h))
+            if (auto* p = dynamic_cast<CPlayerObj*>(server_.HandleToObject(h)); p && p->GetClient())
+                sent &= server_.SendToClient(p->GetClient(), OpenBlood2::PlayerText{line, {}, true}) == DE_OK;
+    return sent;
 }

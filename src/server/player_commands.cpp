@@ -23,6 +23,27 @@ namespace OpenBlood2
         found->command_sequence = value.sequence;
         return CommandResult::Queued;
     }
+    ServerSession::CommandResult ServerSession::chat(std::uint64_t id, const Net::ChatMessage& value)
+    {
+        const auto found = std::find_if(players_.begin(), players_.end(), [id](const auto& p) { return p.id == id; });
+        if (found == players_.end() || !Net::valid_chat(value) || value.player != id)
+            return CommandResult::Invalid;
+        if (value.world != world_id_)
+            return CommandResult::Ignored; // Typed before a map change.
+        // A burst of four lines, then one every quarter second (the source has no
+        // bound; every line is copied into every player's private queue).
+        const auto due = std::max(found->chat_at, ticks_);
+        if (due - ticks_ > 45)
+        {
+            ++chat_drops;
+            return CommandResult::Ignored;
+        }
+        found->chat_at = due + 15;
+        ++chat_messages;
+        if (!game_.server_shell.OnMessage(found->client, PlayerText{value.text}))
+            ++chat_failures; // A recipient's full queue: chat is cosmetic, never fatal.
+        return CommandResult::Queued;
+    }
     bool ServerSession::take_command_acks(std::uint64_t id, std::vector<Net::CommandAck>& out)
     {
         const auto found = std::find_if(players_.begin(), players_.end(), [id](const auto& p) { return p.id == id; });

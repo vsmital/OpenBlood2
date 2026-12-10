@@ -50,6 +50,9 @@ namespace OpenBlood2
                     WeaponInput weapon = {});
         bool look(float pitch_delta, float yaw_delta);
         bool command(const Net::CommandAction&, std::string& error);
+        // One typed line (CInputLine::Send): at most 79 printable ASCII bytes.
+        bool chat(std::string_view text, std::string& error);
+        std::uint64_t chat_sent = 0;
         std::uint64_t command_acks = 0, commands_applied = 0;
         std::uint64_t weapon_frames = 0;
         // Cumulative fixed ticks waiting for bounded reliable input credit.

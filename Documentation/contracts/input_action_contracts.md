@@ -214,7 +214,7 @@ controls. No default key is added. Their stable `controls.cfg` identifiers are:
 | TurnAround | `turn_around` | One 180-degree turn at the original 15 radians/second, cancelled by camera/input suppression. |
 | DropWeapon | `drop_weapon` | Drop the current idle single-player weapon, left hand first for dual weapons. Refuse melee, busy weapons and invalid hand models without failing the frame. |
 | Grab | `grab` | Held, eye ray of 82 units: move an object marked MOVEABLE by the player's accepted displacement through ordinary collision. It is not a general object pickup. |
-| Message | `message` | Open an ASCII editor (79 bytes). Enter echoes locally in solo play; Esc cancels, Backspace deletes, Home clears. No network delivery or cheat parsing. |
+| Message | `message` | Open an ASCII editor (79 bytes). Enter echoes locally in solo play and sends a chat line in network games ([chat](multiplayer_contracts.md#chat-2026-12-10)); Esc cancels, Backspace deletes, Home clears. No cheat parsing. |
 | Taunt | `taunt` | Held original VME_TAUNT request, with the existing VoiceMgr cooldown. |
 | MouseAimToggle | `mouse_aim` | Hold to enable mouse pitch when permanent Mouse Look is off; the original implementation uses held state despite the row's name. |
 | Crosshair | `crosshair` | Toggle visibility; Shift plus the binding cycles the 42 original crosshairs. Refused while zoomed, preserving the zoom overlay. |

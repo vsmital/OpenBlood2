@@ -139,6 +139,15 @@ namespace OpenBlood2
             Invalid
         };
         CommandResult queue_command(std::uint64_t player, const Net::PlayerCommand&);
+        // Original CMSG_PLAYERMESSAGE: broadcast "<name>:<text>" to every player.
+        // Lines beyond a burst of four, then four a second, are dropped and counted.
+        CommandResult chat(std::uint64_t player, const Net::ChatMessage&);
+        // Chat lines for the server console (SendBlood2ServConsoleMessage).
+        std::vector<std::string> take_chat()
+        {
+            return std::exchange(game_.server_shell.chat_lines, {});
+        }
+        std::uint64_t chat_messages = 0, chat_drops = 0, chat_failures = 0;
         CommandResult queue_weapon_frame(std::uint64_t player, const Net::WeaponFrame&);
         bool weapon_frame_ack(std::uint64_t player, std::optional<Net::WeaponFrameAck>&) const;
         bool take_command_acks(std::uint64_t player, std::vector<Net::CommandAck>&);
@@ -332,6 +341,7 @@ namespace OpenBlood2
             std::uint64_t id;
             HCLIENT client;
             ObjectId object;
+            std::uint64_t chat_at = 0; // Flood bound: when the line allowance is whole again.
             Net::MovementSetup setup;
             std::vector<Net::PrivateEvent> events;
             std::uint64_t next_event = 1;

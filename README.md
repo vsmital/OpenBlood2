@@ -46,8 +46,12 @@ engine (SDL3/SDL_GPU). This is a fork of
   Voodoo, Orb and Life Leech are in play. Key 1 is the knife; the file's nine
   slots are keys 2–0.
 - **Nightmares and custom maps.** Network games also run on the four Bloodbath
-  maps of the *Nightmares* add-on and on community maps from REZ mods, bots
-  included (see [below](#nightmares-and-custom-maps)).
+  maps of the *Nightmares* add-on, its Soccer mode and its four multiplayer
+  characters, and on community maps from REZ mods, bots included (see
+  [below](#nightmares-and-custom-maps)).
+- **Chat and pings.** Press **T** in a network game to type a message (Enter
+  sends, Esc cancels); everyone sees `name:message`. The scoreboard (Tab) shows
+  each player's ping in brackets, as the original did.
 
 ## Play
 

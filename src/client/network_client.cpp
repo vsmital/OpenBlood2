@@ -534,6 +534,26 @@ namespace OpenBlood2
         ++command_sequence_;
         return true;
     }
+    bool NetworkClient::chat(std::string_view text, std::string& error)
+    {
+        error.clear();
+        if (!ready() || changing_level_)
+        {
+            error = "Chat unavailable before the world is ready";
+            return false;
+        }
+        const auto& owner = movement_.setup().owner;
+        std::vector<std::uint8_t> bytes;
+        if (!Net::encode_chat({owner.world, owner.player, std::string(text)}, bytes))
+        {
+            error = "Invalid chat line";
+            return false;
+        }
+        if (!transport_.send(peer_, Net::Channel::Control, bytes, error))
+            return false;
+        ++chat_sent;
+        return true;
+    }
     bool NetworkClient::look(float pitch_delta, float yaw_delta)
     {
         if (!std::isfinite(pitch_delta) || !std::isfinite(yaw_delta) || std::abs(pitch_delta) > 100 ||

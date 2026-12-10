@@ -120,7 +120,7 @@ namespace
         CHECK(valid_private(value));
         value.value = EyeEvent{{}, true, 0};
         CHECK(!valid_private(value));
-        value.value = PlayerText{std::string(81, 'x')};
+        value.value = PlayerText{std::string(128, 'x')};
         CHECK(!valid_private(value));
         value.value = MusicCommand{MusicCommandType::Level, 255, ""};
         CHECK(valid_private(value)); // Original client decides whether a level exists.

@@ -222,9 +222,10 @@ the port reach them:
 The port's own control notices (auto-run, view, drop refusals) stay replacement
 lines, drawn after the messages for three seconds. Not ported:
 
-- the cheat-message line (`DrawCheatMsg`);
-- the `_ALL` message sound;
-- network chat.
+- the cheat-message line (`DrawCheatMsg`).
+
+Network chat and the `_ALL` message sound are the multiplayer client's
+([chat](multiplayer_contracts.md#chat-2026-12-10)).
 
 ### Pickup messages
 

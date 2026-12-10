@@ -59,6 +59,9 @@ namespace OpenBlood2
     {
         std::string text; // Bounded local CMSG_PLAYERMESSAGE / SMSG_CONSOLEMESSAGE_ALL.
         ConsoleTextSource source{}; // Local presentation metadata. The network carries the original literal.
+        // SMSG_CONSOLEMESSAGE_ALL (a player's chat line, with the message sound)
+        // rather than SMSG_CONSOLEMESSAGE.
+        bool broadcast = false;
     };
     struct PlayerDetonate
     {

@@ -106,6 +106,29 @@ namespace
                      "mutations passed\n";
         return true;
     }
+    bool chat()
+    {
+        const ChatMessage line{3, 4, std::string(79, '~')};
+        std::vector<std::uint8_t> bytes, again;
+        CHECK(encode_chat(line, bytes) && is_chat_packet(bytes) && !is_command_packet(bytes) &&
+              bytes.size() <= chat_packet_limit);
+        ChatMessage decoded;
+        CHECK(decode_chat(bytes, decoded) == DecodeCommand::Ok && decoded.world == 3 && decoded.player == 4 &&
+              decoded.text == line.text && encode_chat(decoded, again) && again == bytes);
+        for (std::size_t length = 0; length < bytes.size(); ++length)
+            CHECK(decode_chat(std::span(bytes).first(length), decoded) == DecodeCommand::Malformed);
+        auto corrupt = bytes;
+        corrupt[4] ^= 1;
+        CHECK(decode_chat(corrupt, decoded) == DecodeCommand::Protocol);
+        corrupt = bytes;
+        corrupt.back() = '\n'; // Only printable ASCII, like the CInputLine editor.
+        CHECK(decode_chat(corrupt, decoded) == DecodeCommand::Malformed);
+        CHECK(!encode_chat({3, 4, std::string(80, 'x')}, bytes) && !encode_chat({3, 4, ""}, bytes) &&
+              !encode_chat({0, 4, "hi"}, bytes) && !encode_chat({3, 0, "hi"}, bytes) &&
+              !encode_chat({3, 4, "caf\xc3\xa9"}, bytes));
+        std::cout << "Chat: 79-byte line, truncations, protocol, control bytes and bounds passed\n";
+        return true;
+    }
     bool input()
     {
         MovementControls controls;
@@ -151,5 +174,5 @@ namespace
 } // namespace
 int main()
 {
-    return codec() && input() ? 0 : 1;
+    return codec() && chat() && input() ? 0 : 1;
 }

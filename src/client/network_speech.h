@@ -48,6 +48,8 @@ namespace OpenBlood2
         std::uint64_t flag_events = 0, flag_notices = 0, flag_sounds = 0;
         std::string goal_sound_error;
         std::uint64_t goal_events = 0, goal_notices = 0, goal_sounds = 0;
+        std::string chat_sound_error;
+        std::uint64_t text_notices = 0, chat_lines = 0, chat_sounds = 0;
         float time() const override
         {
             return time_;

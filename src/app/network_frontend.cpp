@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_sdlgpu3.h>
+#include <cmath>
 #include <imgui.h>
 #include <memory>
 #include <spdlog/spdlog.h>
@@ -147,6 +148,19 @@ namespace OpenBlood2
         auto& controls = menu_input.controls;
         NetworkControls actions;
         std::vector<Net::CommandAction> sampled_actions;
+        // Original CInputLine chat editor ("Message" action, T by default).
+        auto& message = menu_input.message;
+        bool message_text_input = false;
+        const auto sync_message = [&]
+        {
+            if (message.active == message_text_input)
+                return;
+            if (message.active && !SDL_StartTextInput(runtime.window))
+                message.cancel();
+            else if (!message.active)
+                SDL_StopTextInput(runtime.window);
+            message_text_input = message.active;
+        };
         MenuSettings local_settings;
         auto& settings = shared_settings ? *shared_settings : local_settings;
         std::filesystem::path preferences, bindings;
@@ -383,7 +397,7 @@ namespace OpenBlood2
                 devices.event(event);
                 scores.event(event, window,
                              client.ready() && !client.changing_level() && controls.focused && !menu.active &&
-                                 !leaving);
+                                 !leaving && !message.active);
                 if (event.type == SDL_EVENT_QUIT ||
                     (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == window))
                 {
@@ -426,6 +440,21 @@ namespace OpenBlood2
                     }
                     menu.cues.clear();
                 }
+                else if (message.active)
+                {
+                    // CInputLine owns the keyboard: typed keys never reach play,
+                    // Escape cancels the line instead of opening the menu.
+                    controls.event(event, window, true);
+                    message.event(event);
+                    sync_message();
+                }
+                else if (!leaving && controls.focused && client.ready() && !client.changing_level() &&
+                         event.type == SDL_EVENT_KEY_DOWN && event.key.windowID == window && !event.key.repeat &&
+                         controls.bindings.matches(event, InputAction::Message))
+                {
+                    message.open();
+                    sync_message();
+                }
                 else
                 {
                     if (!leaving && controls.focused &&
@@ -464,7 +493,18 @@ namespace OpenBlood2
                 interval.ticks += unsigned(ticks);
                 interval.server += spent; // On the server thread, not in this frame.
             }
-            const bool play_blocked = menu.active || leaving;
+            if (message.active && (menu.active || leaving || !client.ready() || client.changing_level()))
+            {
+                message.cancel();
+                sync_message();
+            }
+            if (message.submitted)
+            {
+                if (!client.chat(*message.submitted, error))
+                    spdlog::info("Chat: {}", error);
+                message.submitted.reset();
+            }
+            const bool play_blocked = menu.active || leaving || message.active;
             controls.enabled = !play_blocked;
             const auto input = controls.sample(play_blocked);
             PlayerRotation aim{client.pitch(), client.yaw()};
@@ -574,6 +614,16 @@ namespace OpenBlood2
                                                             {origin.x + 1, y},
                                                             IM_COL32(255, 255, 255, 255), line.text.c_str());
                     y += 16;
+                }
+                if (message.active)
+                {
+                    // CInputLine::Draw: "SAY:" + text, then a cursor when modf(GetTime()) > .5.
+                    double whole = 0;
+                    auto line = "SAY:" + message.text;
+                    if (std::modf(double(SDL_GetTicks()) / 1000.0, &whole) > .5)
+                        line += '_';
+                    ImGui::GetForegroundDrawList()->AddText(ImGui::GetFont(), 16, {origin.x + 1, y},
+                                                            IM_COL32(255, 255, 255, 255), line.c_str());
                 }
                 if (settings.subtitles)
                 {

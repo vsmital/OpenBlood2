@@ -1990,6 +1990,34 @@ changes. The event shares the private ordered queue (the original sent it unguar
 `MESSAGE_NAGGLE`); a full queue drops it like other cosmetic sends. Pings are display data and
 change no game rule. `network.nightmares_soccer` waits for both clients' measured pings.
 
+## Chat (2026-12-10)
+
+The original `CMSG_PLAYERMESSAGE` chat. In a network game the Message action (T by default)
+opens the `CInputLine` editor (`SAY:` with a blinking cursor below the message lines, 79
+printable ASCII bytes); typed keys never reach play, the scoreboard key is ignored, Escape
+cancels the line instead of opening the menu and the line is canceled when the menu opens,
+the client leaves or the world changes. Enter sends `Net::ChatMessage` (magic `B2CT`, world and
+player identity plus the text, at most 128 bytes) on the reliable Control channel. A line for an
+older world is ignored; a malformed one or another player's identity disconnects the sender.
+
+The server applies the original multiplayer branch of `CPlayerObj` (`CBloodServerShell::OnMessage`):
+the line becomes `<name>:` followed by the text with `%n`/`%N` replaced by the sender's name;
+`%k`/`%s` would insert `m_hstrWhoIKilledLast`/`m_hstrWhoKilledMeLast`, which the source never
+assigns, so they insert nothing, and any other `%x` (or a final `%`) is kept. The source's
+unchecked 255-byte buffer is bounded at the 127 bytes a message line holds. The line goes to every
+player as `PlayerText` with `broadcast` set (`SMSG_CONSOLEMESSAGE_ALL`), dead and observing ones
+included, and the dedicated server prints it (`SendBlood2ServConsoleMessage`). The source has no
+flood bound; here each player may send a burst of four lines, then one every quarter second
+(the allowance follows the map clock and is whole again on a map change), and further lines are
+dropped and counted (`chat_drops`).
+A recipient whose private queue is full misses the line (`chat_failures`); chat never stops play.
+
+Clients print every `PlayerText` in the message lines (`CSPrint2`, so console text the server
+sends a player now shows in network games too) and play `sounds/events/woodclank2a.wav`
+(`MSG_SOUND_STRING`) for a broadcast one. Bots ignore chat. `network.player_commands` checks the
+codec and `network.nightmares_soccer` sends `%n`/`%k`/`%s`/`%%` through two clients and checks the
+flood bound.
+
 ## Custom maps from data mods (2026-12-09)
 
 Data-only REZ mods (the setup screen's mod list, `--rez PATH` on `blood2` and on

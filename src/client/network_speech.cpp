@@ -236,6 +236,28 @@ namespace OpenBlood2
                 ++goal_notices;
             }
         }
+        else if (const auto* text = std::get_if<PlayerText>(&event.value))
+        {
+            // SMSG_CONSOLEMESSAGE(_ALL): CSPrint2 into the message lines; a chat
+            // line (_ALL) also plays MSG_SOUND_STRING.
+            notice(text->text);
+            ++text_notices;
+            if (text->broadcast)
+            {
+                ++chat_lines;
+                SoundParameters sound;
+                sound.resource = "sounds/events/woodclank2a.wav";
+                sound.space = SoundSpace::Local;
+                sound.priority = 1;
+                sound.reverb_requested = false;
+                retire_flag_voices();
+                if (auto id = audio_.play_voice(resources_, sound, chat_sound_error))
+                {
+                    flag_voices_.push_back(id);
+                    ++chat_sounds;
+                }
+            }
+        }
         else if (const auto* finish = std::get_if<FinishHimVoice>(&event.value))
         {
             ++finish_events;

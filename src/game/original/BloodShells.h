@@ -34,6 +34,8 @@ class CBloodServerShell
     bool OnMessage(HCLIENT, const OpenBlood2::PlayerUse&);
     bool OnMessage(HCLIENT, const OpenBlood2::PlayerControlAction&);
     bool OnMessage(HCLIENT, const OpenBlood2::PlayerText&);
+    // Multiplayer chat lines for the server console (SendBlood2ServConsoleMessage).
+    std::vector<std::string> chat_lines;
     bool OnMessage(HCLIENT, const OpenBlood2::PlayerAltFire&);
     bool OnMessage(HCLIENT, const OpenBlood2::CreatureResponse&);
     bool OnMessage(HCLIENT, const OpenBlood2::PlayerRotation&);

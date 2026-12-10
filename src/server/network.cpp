@@ -132,6 +132,23 @@ namespace OpenBlood2
                 peer.deadline = now + 15s;
             return true;
         }
+        if (Net::is_chat_packet(event.bytes))
+        {
+            auto& peer = peers_[index];
+            if (event.channel != Net::Channel::Control || peer.phase == Phase::Hello)
+                return reject(Net::Reject::Order);
+            Net::ChatMessage message;
+            const auto decoded = Net::decode_chat(event.bytes, message);
+            if (decoded != Net::DecodeCommand::Ok)
+                return reject(decoded == Net::DecodeCommand::Protocol ? Net::Reject::Protocol : Net::Reject::Malformed);
+            if (message.world < session_.world_id())
+                return true;
+            if (peer.phase != Phase::Joined)
+                return reject(Net::Reject::Order);
+            if (session_.chat(peer.player, message) == ServerSession::CommandResult::Invalid)
+                return reject(Net::Reject::Player);
+            return true;
+        }
         if (Net::is_movement_packet(event.bytes))
         {
             auto& peer = peers_[index];

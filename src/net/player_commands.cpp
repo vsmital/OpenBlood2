@@ -1,6 +1,7 @@
 #include "net/player_commands.h"
 #include "net/admission.h"
 #include "net/codec.h"
+#include <algorithm>
 #include <type_traits>
 namespace OpenBlood2::Net
 {
@@ -112,6 +113,54 @@ namespace OpenBlood2::Net
         if (!r.done() || !valid_command(message))
             return DecodeCommand::Malformed;
         out = std::move(message);
+        return DecodeCommand::Ok;
+    }
+    namespace
+    {
+        constexpr std::uint32_t chat_magic = 0x54433242; // B2CT.
+    }
+    bool valid_chat(const ChatMessage& v)
+    {
+        return v.world && v.player && !v.text.empty() && v.text.size() <= chat_text_limit &&
+               std::all_of(v.text.begin(), v.text.end(),
+                           [](char c) { return (unsigned char)c >= 32 && (unsigned char)c <= 126; });
+    }
+    bool is_chat_packet(std::span<const std::uint8_t> bytes)
+    {
+        Reader r(bytes);
+        return bytes.size() >= 4 && r.u32() == chat_magic;
+    }
+    bool encode_chat(const ChatMessage& v, std::vector<std::uint8_t>& out)
+    {
+        if (!valid_chat(v))
+            return false;
+        Writer w(chat_packet_limit);
+        w.u32(chat_magic);
+        w.u16(protocol_version);
+        w.u64(v.world);
+        w.u64(v.player);
+        w.text(v.text, chat_text_limit);
+        if (!w.good())
+            return false;
+        out = w.bytes();
+        return true;
+    }
+    DecodeCommand decode_chat(std::span<const std::uint8_t> bytes, ChatMessage& out)
+    {
+        if (bytes.size() < 6 || bytes.size() > chat_packet_limit)
+            return DecodeCommand::Malformed;
+        Reader r(bytes);
+        if (r.u32() != chat_magic)
+            return DecodeCommand::Malformed;
+        if (r.u16() != protocol_version)
+            return DecodeCommand::Protocol;
+        ChatMessage v;
+        v.world = r.u64();
+        v.player = r.u64();
+        v.text = r.text(chat_text_limit);
+        if (!r.done() || !valid_chat(v))
+            return DecodeCommand::Malformed;
+        out = std::move(v);
         return DecodeCommand::Ok;
     }
 } // namespace OpenBlood2::Net

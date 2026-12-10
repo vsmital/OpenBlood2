@@ -167,6 +167,8 @@ namespace OpenBlood2
         world_id_ = next;
         map_index_ = index;
         ticks_ = 0;
+        for (auto& player : players_)
+            player.chat_at = 0; // The chat allowance follows the map clock.
         next_snapshot_ = 1;
         ending_tick_.reset();
         audio_sources_.clear();

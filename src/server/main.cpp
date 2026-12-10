@@ -183,6 +183,8 @@ int main(int argc, char** argv)
             }
             for (const auto& warning : session.take_warnings())
                 std::cerr << warning << '\n';
+            for (const auto& line : session.take_chat())
+                std::cout << line << std::endl;
         }
         if (!network.pump(std::chrono::steady_clock::now(), error))
         {

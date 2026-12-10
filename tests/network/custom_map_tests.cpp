@@ -266,6 +266,20 @@ namespace
                        clients[1].speech().goal_notices == 2;
             }));
         CHECK(clients[0].speech().notices().back().text == "You scored in the wrong goal!");
+        // CMSG_PLAYERMESSAGE: "<name>:" + text with %n expanded, %k/%s empty (never
+        // assigned in the source), other %x kept; every client shows it with the sound.
+        CHECK(clients[0].chat("gg %n%k%s 100%% %", error));
+        CHECK(until([&] { return clients[0].speech().chat_lines == 1 && clients[1].speech().chat_lines == 1; }));
+        for (const auto& client : clients)
+            CHECK(client.speech().notices().back().text == "Blue striker:gg Blue striker 100%% %" &&
+                  client.speech().chat_sounds == 1);
+        const auto console = server.take_chat();
+        CHECK(console.size() == 1 && console[0] == "Blue striker:gg Blue striker 100%% %");
+        // Flood bound: a burst of four lines, the rest dropped until the allowance returns.
+        for (int i = 0; i < 6; ++i)
+            CHECK(clients[1].chat("spam", error));
+        CHECK(until([&] { return clients[0].speech().chat_lines == 5 && server.chat_drops == 2; }));
+        CHECK(server.chat_messages == 5 && server.chat_failures == 0);
         // SMSG_PINGTIMES: both clients learn both measured pings (at least 1 ms).
         CHECK(until(
             [&]

@@ -148,7 +148,7 @@ namespace OpenBlood2::Net
                 else if constexpr (std::is_same_v<T, InventoryItems>)
                     return item(v.current) && item(v.previous) && item(v.next);
                 else if constexpr (std::is_same_v<T, PlayerText>)
-                    return text(v.text, 80);
+                    return text(v.text, 127); // CMessageMgr::kMaxMessageSize - 1.
                 else if constexpr (std::is_same_v<T, WonkyVision>)
                     return number(v.seconds, 60) && v.seconds >= 0;
                 else if constexpr (std::is_same_v<T, FinishHimVoice>)
@@ -328,7 +328,10 @@ namespace OpenBlood2::Net
                     w.u8(v.show);
                 }
                 else if constexpr (std::is_same_v<T, PlayerText>)
-                    w.text(v.text, 80);
+                {
+                    w.text(v.text, 127);
+                    w.u8(v.broadcast);
+                }
                 else if constexpr (std::is_same_v<T, WonkyVision>)
                 {
                     w.f32(v.seconds);
@@ -582,8 +585,15 @@ namespace OpenBlood2::Net
                 break;
             }
             case 20:
-                event.value = PlayerText{r.text(80)};
+            {
+                PlayerText v{r.text(127)};
+                const auto broadcast = r.u8();
+                if (broadcast > 1)
+                    return DecodePrivate::Malformed;
+                v.broadcast = broadcast != 0;
+                event.value = std::move(v);
                 break;
+            }
             case 21:
             {
                 CameraState v;
