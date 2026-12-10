@@ -137,7 +137,7 @@ namespace OpenBlood2
                 continue;
             const auto fail = [&](const char* why)
             {
-                error = "bot_skills.cfg line " + std::to_string(number) + ": " + why;
+                error = path.filename().string() + " line " + std::to_string(number) + ": " + why;
                 return false;
             };
             const auto equals = entry.find('='), dot = entry.find('.');

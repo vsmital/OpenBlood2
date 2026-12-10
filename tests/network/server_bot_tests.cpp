@@ -95,7 +95,7 @@ namespace
         CHECK(bot_skill(0).reaction == bot_skill(1).reaction && bot_skill(9).reaction == bot_skill(5).reaction);
         for (const auto& skill : default_bot_skills())
             CHECK(valid_bot_skill(skill));
-        // Optional bot_skills.cfg: overrides by level.field, all or nothing.
+        // Optional bots_customization.cfg: overrides by level.field, all or nothing.
         {
             std::filesystem::path dir;
             CHECK(user_directory(dir, error));
@@ -942,7 +942,7 @@ namespace
         std::cout << "Retail bot loadouts: four characters joined with their Players files\n";
         return true;
     }
-    // bot_skills.cfg characters=: the add-on Prophet is skipped in a retail game
+    // bots_customization.cfg characters=: the add-on Prophet is skipped in a retail game
     // and joins a Nightmares one with its own file.
     bool characters(const char* data)
     {
@@ -953,7 +953,7 @@ namespace
         rules.end = MatchEnd::Never;
         std::filesystem::path user;
         CHECK(user_directory(user, error));
-        const auto file = user / "bot_skills.cfg";
+        const auto file = user / bot_customization_file;
         struct Remove
         {
             std::filesystem::path path;
@@ -984,6 +984,24 @@ namespace
                       configured.bot_loadouts()[7].has_value());
             else
                 CHECK(skipped && (names == std::vector<std::string>{"Ishmael (bot)", "Ishmael (bot 2)"}));
+        }
+        // The file's former name is still read when the new one is absent, with a warning.
+        std::filesystem::remove(file);
+        const auto old = user / "bot_skills.cfg";
+        {
+            std::ofstream out(old, std::ios::binary | std::ios::trunc);
+            out << "characters=ophelia\n";
+        }
+        {
+            Remove old_cleanup{old};
+            MultiplayerRules one = rules;
+            one.bots = 1;
+            ServerSession renamed;
+            CHECK(renamed.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, one));
+            bool told = false;
+            for (const auto& warning : renamed.take_warnings())
+                told |= warning.find("rename it to bots_customization.cfg") != std::string::npos;
+            CHECK(told && (renamed.bot_names() == std::vector<std::string>{"Ophelia (bot)"}));
         }
         std::cout << "Configured bot characters: add-on Prophet skipped in retail, joined in Nightmares\n";
         return true;

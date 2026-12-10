@@ -125,12 +125,13 @@ when a slot frees. The first match on a map generates its navigation graph in th
 background (cached in the user directory), so bots may stand still for a few
 seconds.
 
-To tune the skill levels, copy `config/bot_skills.example.cfg` to `bot_skills.cfg`
-in the user directory (see [Controls](#controls)) and edit its `level.field=value`
-lines (levels 1 to 5). The example lists every field with its bounds and built-in
-value, and missing keys keep the built-in value. The file is read when a match
-starts. A file with any invalid line is ignored and the log says
-`Bot skills unchanged: …`. See the [bot contracts](contracts/bot_contracts.md).
+To tune the skill levels or pick the bots' characters, copy
+`config/bots_customization.example.cfg` to `bots_customization.cfg` in the user
+directory (see [Controls](#controls)) and edit its `level.field=value` lines
+(levels 1 to 5) or its `characters=` line. The example lists every field with its
+bounds and built-in value, and missing keys keep the built-in value. The file is
+read when a match starts. A file with any invalid line is ignored and the log says
+`Bot customization unchanged: …`. See the [bot contracts](contracts/bot_contracts.md).
 
 `--end` accepts `frags`, `time`, `either` or `never`. Defaults are 25 frags with
 `frags` selected, plus 15 minutes for a host or 10 for the dedicated when a timed

@@ -34,12 +34,13 @@ engine (SDL3/SDL_GPU). This is a fork of
   - **Command line:** `--bots N` and `--bot-skill 1..5`, for the game and
     `blood2-server`.
   - A joining player takes a bot's slot, and the bot returns when a slot is free.
-- **Tunable skill.** An optional `bot_skills.cfg` in the user directory can change
-  any level's reaction time, aim error, turn rate, fire cone, vision distance,
-  awareness and hearing. Copy `config/bot_skills.example.cfg` (shipped in every
-  archive), keep only the lines you change, and edit them. A file with an invalid
-  value is ignored as a whole, and the match logs why.
-- **Bot characters.** A `characters=` line in the same `bot_skills.cfg` picks who
+- **Tunable skill.** An optional `bots_customization.cfg` in the user directory can
+  change any level's reaction time, aim error, turn rate, fire cone, vision
+  distance, awareness and hearing. Copy `config/bots_customization.example.cfg`
+  (shipped in every archive), keep only the lines you change, and edit them. A file
+  with an invalid value is ignored as a whole, and the match logs why. An older
+  `bot_skills.cfg` is still read when the new file is absent.
+- **Bot characters.** A `characters=` line in the same file picks who
   the bots play, in order and repeating, for example
   `characters=caleb, caleb, ophelia, prophet`. The add-on characters
   (`malecultist`, `femalecultist`, `souldrudge`, `prophet`) are used only in a
@@ -116,7 +117,7 @@ Use the server's address instead of `127.0.0.1` from another PC, with
 - **Stopping:** Ctrl+C stops the server, or `--ticks N` stops it after N ticks
   (60 per second). `blood2-server --help` lists every option.
 
-The user directory, where `bot_skills.cfg` goes, is:
+The user directory, where `bots_customization.cfg` goes, is:
 - Windows: `%APPDATA%\OpenBlood2\Blood2`
 - Linux: `~/.local/share/OpenBlood2/Blood2`
 - macOS: `~/Library/Application Support/OpenBlood2/Blood2`

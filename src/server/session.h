@@ -285,7 +285,7 @@ namespace OpenBlood2
                       bot_item_refusals = 0;
         // Doors: usable doors on this graph and uses a bot sent at one blocking its route.
         std::uint64_t bot_doors = 0, bot_door_uses = 0;
-        bool bot_skills_file = false; // A user bot_skills.cfg was found and applied.
+        bool bot_skills_file = false; // A user bots_customization.cfg was found and applied.
         const std::vector<std::uint8_t>& bot_characters() const
         {
             return bot_characters_;
@@ -433,10 +433,10 @@ namespace OpenBlood2
         std::uint64_t ticks_ = 0, total_ticks_ = 0;
         unsigned mode_ = 0;
         MultiplayerRules rules_;
-        BotSkillTable bot_skills_ = default_bot_skills(); // Defaults or bot_skills.cfg.
+        BotSkillTable bot_skills_ = default_bot_skills(); // Defaults or bots_customization.cfg.
         // Each character's retail Players file, read at start; absent: the original fallback.
         std::array<std::optional<Net::CharacterLoadout>, 8> bot_loadouts_{};
-        // bot_skills.cfg `characters=` (only those this edition can play); empty: the four Chosen.
+        // bots_customization.cfg `characters=` (only those this edition can play); empty: the four Chosen.
         std::vector<std::uint8_t> bot_characters_;
         std::vector<std::string> rotation_;
         std::size_t map_index_ = 0;

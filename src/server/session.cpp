@@ -58,20 +58,30 @@ namespace OpenBlood2
                 error = "Invalid multiplayer rotation map: " + map;
                 return false;
             }
-        // Optional bot tuning from the user directory; a bad file keeps the defaults
-        // (bot skill is tuning, never a reason to refuse a match) and is reported.
+        // Optional bot customization from the user directory; a bad file keeps the
+        // defaults (it is tuning, never a reason to refuse a match) and is reported.
+        // bots_customization.cfg was bot_skills.cfg until 2026-12-10; the old name is
+        // still read when the new one is absent.
         bot_skills_ = default_bot_skills();
         bot_skills_file = false;
         bot_characters_.clear();
         if (std::filesystem::path user; user_directory(user, error))
         {
             std::string skills_error;
-            if (!load_bot_skills(user / "bot_skills.cfg", bot_skills_, bot_characters_, bot_skills_file, skills_error))
-                warnings_.push_back("Bot skills unchanged: " + skills_error);
+            auto file = user / bot_customization_file;
+            std::error_code ec;
+            if (!std::filesystem::exists(file, ec) && std::filesystem::exists(user / "bot_skills.cfg", ec))
+            {
+                file = user / "bot_skills.cfg";
+                warnings_.push_back("bot_skills.cfg was read; rename it to " + std::string(bot_customization_file));
+            }
+            if (!load_bot_skills(file, bot_skills_, bot_characters_, bot_skills_file, skills_error))
+                warnings_.push_back("Bot customization unchanged: " + skills_error);
         }
         // Add-on characters play only in a Nightmares game (character_available).
         const auto before = bot_characters_.size();
-        std::erase_if(bot_characters_, [&](std::uint8_t c) { return !character_available(c, true, config.nightmares); });
+        std::erase_if(bot_characters_,
+                      [&](std::uint8_t c) { return !character_available(c, true, config.nightmares); });
         if (bot_characters_.size() != before)
             warnings_.push_back(bot_characters_.empty()
                                     ? "Bot characters: none playable in this edition; using the four Chosen"

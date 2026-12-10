@@ -31,7 +31,10 @@ namespace OpenBlood2
     BotSkill bot_skill(unsigned level, const BotSkillTable&);
     // Every field inside its bounds (see load_bot_skills).
     bool valid_bot_skill(const BotSkill&);
-    // Optional tuning file (user directory `bot_skills.cfg`): `#` comments and
+    // The optional customization file in the user directory (named bot_skills.cfg
+    // until 2026-12-10, a name still read when this one is absent).
+    inline constexpr const char* bot_customization_file = "bots_customization.cfg";
+    // Its skill lines: `#` comments and
     // `level.field=value` lines, for example `1.reaction=1.5`, where field is one of
     // reaction (0.05..5 s), aim_error (0..0.6 rad), turn_rate (0.5..30 rad/s),
     // fire_cone (0..0.5 rad), vision (200..10000 units), awareness (0..1),
@@ -46,7 +49,7 @@ namespace OpenBlood2
     // ignored). `characters` is left unchanged when the file has no such line.
     bool load_bot_skills(const std::filesystem::path&, BotSkillTable& table, std::vector<std::uint8_t>& characters,
                          bool& found, std::string& error);
-    // Character numbers of the bot_skills.cfg names above, or -1.
+    // Character numbers of the characters= names above, or -1.
     int bot_character(std::string_view name);
 
     // How a bot uses one player weapon. Hitscan weapons aim straight at the body;

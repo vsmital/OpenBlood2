@@ -75,7 +75,7 @@ collision replica shared by all bots.
 - **Profiles.**
   - By default bots play the original Chosen in character order: `Caleb (bot)`,
     `Ophelia (bot)`, and so on, then `Caleb (bot 2)` for the second round.
-  - A `characters=` line in the user `bot_skills.cfg` (2026-12-10) replaces that
+  - A `characters=` line in the user `bots_customization.cfg` (2026-12-10) replaces that
     order: 1–16 comma-separated names (`caleb`, `ophelia`, `ishmael`, `gabriella`
     or `gabby`, `malecultist`, `femalecultist`, `souldrudge`, `prophet`; case,
     spaces, `-` and `_` ignored), repeated as needed; bot *i* plays entry *i* mod
@@ -474,13 +474,15 @@ they are tuning kept in `bot_brain.cpp`.
   `bot_fight_moves`, `bot_fight_strafes`, `bot_fight_runs`): strafing 9 / 29 /
   61 / 86 / 100 % of fight time and running 20 / 53 / 65 / 89 / 100 % of fight
   moves at levels 1-5.
-- **Tuning file.** A server session reads the optional `bot_skills.cfg` in the
-  user directory at start (`config/bot_skills.example.cfg` lists every key and
-  the built-in values). Lines are `level.field=value`; missing keys keep the
+- **Customization file.** A server session reads the optional
+  `bots_customization.cfg` in the user directory at start
+  (`config/bots_customization.example.cfg` lists every key and the built-in
+  values). It was named `bot_skills.cfg` until 2026-12-10; that name is still read,
+  with a warning to rename it, when the new file is absent. Lines are `level.field=value`; missing keys keep the
   built-in value; fields are bounded (reaction 0.05–5 s, aim error 0–0.6 rad,
   turn rate 0.5–30 rad/s, fire cone 0–0.5 rad, vision 200–10,000, awareness,
   hearing and agility 0–1). Any invalid line, duplicate or a file over 16 KiB keeps the whole
-  built-in table and adds the warning "Bot skills unchanged: …". `bot_skills()`
+  built-in table and adds the warning "Bot customization unchanged: …". `bot_skills()`
   and `bot_skills_file` expose the table in use.
 - **Draws.** All draws (strafe, aim noise, jumps, roaming) come from the per-bot
   `std::minstd_rand`.
