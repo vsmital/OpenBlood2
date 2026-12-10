@@ -43,6 +43,12 @@ namespace OpenBlood2
         explicit HudCanvas(const Resources& resources) : resources_(resources) {}
         HudSurface* CreateSurface(unsigned width, unsigned height);
         HudSurface* CreateSurfaceFromBitmap(const char* path);
+        // Whether an optional bitmap is mounted, so its absence is not a canvas error.
+        bool find(const char* path) const
+        {
+            std::string key;
+            return resource_path(path, key) && resources_.find(key);
+        }
         void GetSurfaceDims(const HudSurface*, unsigned*, unsigned*) const;
         void FillRect(HudSurface*, const HudRect*, std::uint32_t color);
         void DrawSurfaceToSurface(HudSurface*, const HudSurface*, const HudRect*, int x, int y);

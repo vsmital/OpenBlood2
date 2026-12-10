@@ -62,7 +62,7 @@ namespace
                     state.force_revision = 0;
                     break;
                 case 1:
-                    state.character = 4;
+                    state.character = 8;
                     break;
                 case 2:
                     state.slot = 13;

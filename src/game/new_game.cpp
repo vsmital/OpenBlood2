@@ -10,7 +10,7 @@ namespace OpenBlood2
     {
         error.clear();
         if (!current || current->objects.busy() || ServerAdapter::active_ != &current->server ||
-            g_pServerDE != &current->server || !current->server.bound_ || !character_profile(character) ||
+            g_pServerDE != &current->server || !current->server.bound_ || character >= chosen_characters ||
             difficulty > 2 || !local_game_type(game_type) || world.empty() || world.size() > 255 ||
             world.find('\0') != world.npos || current->world_revision == std::numeric_limits<std::uint64_t>::max())
         {

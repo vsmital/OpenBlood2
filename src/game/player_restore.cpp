@@ -23,7 +23,8 @@ namespace OpenBlood2
             if (s.name.size() > 100 || s.name.find('\0') != std::string::npos)
                 return fail("Invalid saved player object name");
             std::string model_path, skin_path, expected_model, expected_skin;
-            const auto* profile = character_profile(s.player.character);
+            const auto* profile =
+                s.player.character < chosen_characters ? character_profile(s.player.character) : nullptr;
             if (!profile)
                 return fail("Unsupported saved character");
             resource_path(profile->model, expected_model);
@@ -37,7 +38,7 @@ namespace OpenBlood2
                 s.scale.y <= 0 || s.scale.z <= 0 || !physics_vector(s.velocity) || !physics_vector(s.acceleration) ||
                 !physics_vector(s.rotation.m_Vec) || !std::isfinite(norm) || std::abs(norm - 1) > .001f ||
                 !std::isfinite(s.next_update) || s.next_update < 0 || s.next_update > 3600 ||
-                s.eye_level != (s.crouched ? 12.0f : profile->eye))
+                s.eye_level != (s.crouched ? profile->crouch_eye : profile->eye))
                 return fail("Invalid saved player transform, body, eye or update deadline");
             auto channel = [](float v) { return std::isfinite(v) && v >= 0 && v <= 1; };
             if (!channel(s.color.x) || !channel(s.color.y) || !channel(s.color.z) || !channel(s.alpha))

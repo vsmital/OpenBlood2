@@ -85,7 +85,7 @@ namespace OpenBlood2::Net
                     return false;
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, MovementSetup>)
-                    return v.character < 4 && bounded(v.eye_level, 1000) && v.eye_level >= 0 && vector(v.position) &&
+                    return v.character < 8 && bounded(v.eye_level, 1000) && v.eye_level >= 0 && vector(v.position) &&
                            dimensions(v.dimensions) && vector(v.gravity) && bounded(v.move_speed, 10000) &&
                            v.move_speed >= 0 && bounded(v.jump_speed, 10000) && v.jump_speed >= 0;
                 else if constexpr (std::is_same_v<T, MovementReport>)

@@ -185,7 +185,8 @@ bool CPlayerObj::Respawn()
     // UpdateAnim can actually grow the shared body; never advertise a tall eye
     // and standing speed while collision still has the crouched dimensions.
     crouch_requested = forced_crouch = false;
-    eye_level = crouched ? 12.0f : OpenBlood2::character_profiles[m_nCharacter].eye;
+    eye_level = crouched ? OpenBlood2::character_profiles[m_nCharacter].crouch_eye
+                         : OpenBlood2::character_profiles[m_nCharacter].eye;
     m_fAirLevel = 100;
     containers = {};
     if (network_game_type(server->net_game_type))
@@ -283,13 +284,15 @@ bool CPlayerObj::OnMultiplayerInit(const OpenBlood2::PlayerInit& init)
 bool CPlayerObj::InitializeProfile(const OpenBlood2::PlayerInit& init, bool multiplayer)
 {
     if (restore_initialization || attributes_received || !m_hClient || init.name.size() > 100 ||
-        init.name.find('\0') != std::string::npos || !OpenBlood2::character_profile(init.character) ||
+        init.name.find('\0') != std::string::npos ||
+        !OpenBlood2::character_available(init.character, multiplayer, IsAddonBuild()) ||
         !OpenBlood2::character_skin(init.character, init.skin) || (!multiplayer && init.skin != 0))
         return false;
     // Reject unsupported loadouts before allocating strings or weapons.
     for (auto type : init.weapons)
-        if (type &&
-            (!weapon_definition(type & ~DUAL_HAND_MASK) || (multiplayer && (type & ~DUAL_HAND_MASK) > WEAP_MELEE)))
+        if (type && (!weapon_definition(type & ~DUAL_HAND_MASK) ||
+                     (multiplayer && (!IsPlayerWeaponType(type & ~DUAL_HAND_MASK) ||
+                                      ((type & ~DUAL_HAND_MASK) > WEAP_MELEE && !IsAddonBuild())))))
             return false;
     if (multiplayer)
     {

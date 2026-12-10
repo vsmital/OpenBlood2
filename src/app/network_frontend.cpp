@@ -98,10 +98,15 @@ namespace OpenBlood2
         profile.name = options.network_name;
         profile.team = options.network_team;
         profile.character = options.network_character;
+        if (profile.character >= 4 && !config.nightmares)
+        {
+            error = "The add-on characters need the Nightmares edition";
+            return failed();
+        }
         // The original client sends its character file's attributes and weapons; a
         // missing or unusable file keeps the source's absent-file fallback.
         if (Net::CharacterLoadout loadout;
-            Net::load_character_loadout(config.data_dir, profile.character, loadout, error))
+            Net::load_character_loadout(config.data_dir, profile.character, loadout, error, config.nightmares))
         {
             Net::apply_loadout(profile, loadout);
             spdlog::info("Network loadout: {}", Net::character_file_name(profile.character));

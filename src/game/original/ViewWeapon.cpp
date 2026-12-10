@@ -35,6 +35,9 @@ bool CViewWeapon::Create(DBYTE weapon, bool left_hand, ModelStore& models, Resou
     substitute(resolved_skin);
     if (weapon == WEAP_MELEE)
         substitute(resolved_model);
+    // `_ADDON` CViewWeapon::Create: the add-on characters hold the Orb with its generic skin.
+    if (weapon == WEAP_ORB && profile_id >= chosen_characters)
+        resolved_skin = "SKINS_AO/WEAPONS_AO/GENERIC_ORB_PV_T.DTX";
     std::shared_ptr<const Model> loaded;
     if (!models.load(resolved_model, loaded, error))
         return false;

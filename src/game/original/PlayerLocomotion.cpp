@@ -181,7 +181,8 @@ bool CPlayerObj::UpdateAnim(const PlayerControls& controls)
         locomotion_clip = std::move(name);
         crouched = duck;
         forced_crouch = duck && !input.crouch;
-        eye_level = duck ? 12.0f : OpenBlood2::character_profiles[m_nCharacter].eye;
+        eye_level = duck ? OpenBlood2::character_profiles[m_nCharacter].crouch_eye
+                         : OpenBlood2::character_profiles[m_nCharacter].eye;
         if (!forced_crouch)
             locomotion_error.clear();
         return true;

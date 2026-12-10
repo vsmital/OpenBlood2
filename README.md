@@ -128,7 +128,10 @@ In the setup screen (or **Options** > **SETUP**), tick **Launch Nightmares** und
 the folder's *The Chosen* row. From the command line, add `--nightmares` to
 `blood2` or `blood2-server`. The host page then lists the add-on maps beside the
 retail ones: `worlds_ao/multi_ao/bb_techno`, `bb_sewers`, `bb_dungeon` and
-`bb_grayskull`. Everyone must play the same edition; a server refuses players of
+`bb_grayskull`. The add-on's four multiplayer characters join the character list:
+Male Cultist, Female Cultist, Soul Drudge and Prophet, each with the add-on's weapons
+and attributes from its file in the `Players` folder (the cultists carry the Combat
+Shotgun and Flayer). Everyone must play the same edition; a server refuses players of
 the other one.
 
 ```sh

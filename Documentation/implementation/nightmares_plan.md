@@ -226,7 +226,7 @@ and demo regressions (unchanged frames, saves, cheat codes and audits) are re-ru
 | **N6 Gremlin** | `GremlinAI`, rock weapon/projectile | state table, dodge/jump, rock velocity bias, Gabby/Ophelia entry + 30 s |
 | **N7 Nightmare** | boss, fireballs, always-sees and `jaw` aim branches, `AIBrain` | state/attack tests, tracked fireball lifetime, EndBoss entry and fight |
 | **N9 Campaign certification** | Save/Load bodies for every new class, save support declarations, `save_rewrites.h` entries | all seven solo worlds open at 0–2, 30 s simulation, whole-world save/load at entry and after combat, scripted chain Caleb1 → End |
-| N10 Multiplayer (started 2026-12-09) | `Multi_ao` Bloodbath maps on Nightmares servers (done, [multiplayer contracts](../contracts/multiplayer_contracts.md#nightmares-multiplayer-maps-2026-12-09)); add-on player characters, Soccer/Toe Tag | `network.nightmares_join`/`_bots`; `SoccerBall`/`SoccerGoal` stay explicit absent registrations |
+| N10 Multiplayer (started 2026-12-09) | `Multi_ao` Bloodbath maps on Nightmares servers (done, [multiplayer contracts](../contracts/multiplayer_contracts.md#nightmares-multiplayer-maps-2026-12-09)); add-on player characters (done 2026-12-10, [multiplayer contracts](../contracts/multiplayer_contracts.md#add-on-characters-protocol-26-2026-12-10)), Soccer/Toe Tag | `network.nightmares_join`/`_bots`; `SoccerBall`/`SoccerGoal` stay explicit absent registrations |
 
 N8 is listed separately because both Caleb levels cannot start until the robe refusal is
 replaced, while N4–N7 are each confined to one or two worlds.

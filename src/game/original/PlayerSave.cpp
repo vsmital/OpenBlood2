@@ -72,7 +72,7 @@ namespace
             error = "Invalid saved player view rotation";
             return false;
         }
-        if (!OpenBlood2::character_profile(state.character) || state.skin != 0 ||
+        if (state.character >= OpenBlood2::chosen_characters || state.skin != 0 ||
             (state.move_state > 14 && state.move_state != 16))
         {
             error = "Unsupported saved player character, skin or movement state";
@@ -570,6 +570,7 @@ void CPlayerObj::Load(HMESSAGEREAD hRead, DDWORD)
         attributes_received = true;
         crouched = move_state == MoveState::Crouch || move_state == MoveState::Crawl ||
                    move_state == MoveState::FireCrouch || move_state == MoveState::FireCrawl;
-        eye_level = crouched ? 12.0f : OpenBlood2::character_profiles[m_nCharacter].eye;
+        eye_level = crouched ? OpenBlood2::character_profiles[m_nCharacter].crouch_eye
+                             : OpenBlood2::character_profiles[m_nCharacter].eye;
     }
 }

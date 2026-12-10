@@ -49,7 +49,8 @@ namespace OpenBlood2::Net
         }
         bool weapon(DBYTE type)
         {
-            return type <= 17 || (type >= 49 && type <= 51);
+            // The Chosen's weapons, the inventory bombs and the add-on's Combat Shotgun and Flayer.
+            return type <= 17 || (type >= 49 && type <= 53);
         }
         void id(Writer& w, ObjectId value)
         {
@@ -125,7 +126,7 @@ namespace OpenBlood2::Net
                 else if constexpr (std::is_same_v<T, InventoryAction>)
                     return v.type == 1 || v.type == 2 || v.type == 3 || v.type == 5;
                 else if constexpr (std::is_same_v<T, VoiceEvent>)
-                    return v.character >= 0 && v.character < 4 && v.event >= 0 && v.event < (v.group ? 12 : 9);
+                    return v.character >= 0 && v.character < 8 && v.event >= 0 && v.event < (v.group ? 12 : 9);
                 else if constexpr (std::is_same_v<T, MusicCommand>)
                     return v.type == MusicCommandType::Level
                                ? v.name.empty()
@@ -151,7 +152,7 @@ namespace OpenBlood2::Net
                 else if constexpr (std::is_same_v<T, WonkyVision>)
                     return number(v.seconds, 60) && v.seconds >= 0;
                 else if constexpr (std::is_same_v<T, FinishHimVoice>)
-                    return v.attacker_character < 4 && v.victim_character < 4;
+                    return v.attacker_character < 8 && v.victim_character < 8;
                 else if constexpr (std::is_same_v<T, FragEvent>)
                     return object(v.victim, true) && object(v.killer, true) && v.killer_frags >= -1000000 &&
                            v.killer_frags <= 1000000 && team_scores(v.team_frags);
@@ -164,7 +165,7 @@ namespace OpenBlood2::Net
                     for (std::size_t i = 0; i < v.players.size(); ++i)
                     {
                         const auto& p = v.players[i];
-                        if (p.player <= previous || !object(p.object, true) || p.character >= 4 || p.frags < -1000000 ||
+                        if (p.player <= previous || !object(p.object, true) || p.character >= 8 || p.frags < -1000000 ||
                             p.frags > 1000000 || (team_game_type(v.mode) ? p.team < 1 || p.team > 2 : p.team != 0) ||
                             p.name.empty() || p.name.size() > 100 ||
                             !std::all_of(p.name.begin(), p.name.end(),
@@ -180,7 +181,7 @@ namespace OpenBlood2::Net
                 else if constexpr (std::is_same_v<T, WeaponLoadout>)
                 {
                     const auto ammo = [](float value) { return number(value) && value >= 0; };
-                    return v.force_revision && v.character < 4 && v.slot < 13 && v.view_revision[0] &&
+                    return v.force_revision && v.character < 8 && v.slot < 13 && v.view_revision[0] &&
                            v.view_revision[1] && std::all_of(v.weapons.begin(), v.weapons.end(), weapon) &&
                            std::all_of(v.ammunition.begin(), v.ammunition.end(), ammo) &&
                            std::all_of(v.alternate_ammunition.begin(), v.alternate_ammunition.end(), ammo) &&

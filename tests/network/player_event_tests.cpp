@@ -129,7 +129,7 @@ namespace
         CHECK(!valid_private(value));
         value.value = WonkyVision{std::numeric_limits<float>::quiet_NaN(), false};
         CHECK(!valid_private(value));
-        value.value = FinishHimVoice{0, 4, 0};
+        value.value = FinishHimVoice{0, 8, 0};
         CHECK(!valid_private(value));
         value.value = FragEvent{{2, 3}, {}, 0, 0};
         CHECK(!valid_private(value));
@@ -230,7 +230,7 @@ namespace
         bad.players[0].name = "bad\nname";
         CHECK(invalid(bad));
         bad = state;
-        bad.players[0].character = 4;
+        bad.players[0].character = 8;
         CHECK(invalid(bad));
         bad = state;
         bad.players[0].frags = -1000001;

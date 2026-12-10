@@ -2389,3 +2389,12 @@ expiry console lines. The replacement message font (Dear ImGui default at 16 px)
 the clamped scale index, the world-reset message clear and the non-failing string
 lookup are documented adaptations. No commercial art or strings are imported. See
 [contracts](../contracts/original_hud_contracts.md#objectives-power-bars-and-message-lines-issue-8).
+
+The add-on multiplayer characters (2026-12-10) port the `_ADDON` branches of
+`ObjectDLL/PlayerObj.cpp` (gCharacterValues/gCharacterSkins rows 4–7, IsFemale),
+`ClientShellDLL/VoiceMgr.cpp` (VMC groups 4–7), `FragInfo.cpp` (add-on frag pictures),
+`ViewWeapon.cpp` (hand letters and the generic Orb skin), `MenuCharacter.cpp`/`ConfigMgr.cpp`
+(names) and `BloodClientShell.cpp` (attributes). The heights and eye levels were read as data
+from the installed add-on OBJECT.LTO table, which differs from the available reference tree
+(standing eyes 36/32/38/35 instead of 32); nothing is executed or imported. See
+[contracts](../contracts/multiplayer_contracts.md#add-on-characters-protocol-26-2026-12-10).

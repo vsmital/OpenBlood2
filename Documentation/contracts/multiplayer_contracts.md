@@ -1910,10 +1910,35 @@ other edition (`Reject::Edition`) before comparing content. The content fingerpr
 an edition tag only for Nightmares, so retail fingerprints are unchanged and a Nightmares
 set never matches a retail one even over the same archives. A retail server refuses an
 add-on map name. World preparation accepts network requests in the Nightmares edition;
-demo data and multiplayer restores stay refused. Players keep the four Chosen
-characters: the add-on characters, Soccer/Toe Tag and the add-on `_AO` server strings are
-later lots (N10). Bots need no per-map data and play every add-on map
-(`network.nightmares_bots`).
+demo data and multiplayer restores stay refused. Soccer/Toe Tag and the add-on `_AO` server
+strings are later lots (N10). Bots need no per-map data and play every add-on map
+(`network.nightmares_bots`); they keep the four Chosen characters.
+
+### Add-on characters (protocol 26, 2026-12-10)
+
+A Nightmares network game also offers the add-on's four multiplayer characters
+(`_ADDON` `CHARACTER_M_CULTIST..PROPHET`, 4–7): Male Cultist, Female Cultist, Soul Drudge and
+Prophet. `CharacterProfiles.h` holds their rows as the add-on OBJECT.LTO table stores them
+(read as data): models under `Models_ao\Characters_ao\*_bb.abc`, the original skin table
+(clown and team skins), standing/crouching eye 36/12, 32/12, 38/14 and 35/11 (the crouching eye
+is now per character), view-hand letters C, O, C and I, and the generic Orb view skin
+(`generic_orb_pv_t.dtx`). They follow `CPlayerObj::IsFemale`, so none of them uses the female
+landing or pain sounds, and their `sounds\chosen\<name>` CAnim_Sound root does not exist in
+the add-on either: those player sounds stay silent as in the original. The VoiceMgr groups
+4–7 read `sounds_ao\enemies\<character>\<event>` (custom folders `malecultist`,
+`femalecultist`, `souldrudge`, `prophet`); the scoreboard draws `interface_aoragbar\*_frag.pcx`
+when it is mounted; the announcer treats them as male, as the original's character switch does.
+
+`character_available` keeps them out of solo, saves, restores and retail games: the profile
+page cycles through eight characters only in the Nightmares edition, the frontend refuses
+them otherwise, and `CPlayerObj::InitializeProfile` refuses them unless the game is a network
+game of the add-on build. Each joins with its installed file (`MCULTIST.B2C`, `FCULTIST.B2C`,
+`SOULDRUD.B2C`, `PROPHET.B2C`); in the Nightmares edition the files' add-on weapon numbers
+18 and 19 are the Combat Shotgun and Flayer (superset 52 and 53), which network loadouts,
+weapon events and `InitializeProfile` now accept only in the add-on build. Their gas grenade
+and chain explosions (recipe types 32–36) travel with the other explosion recipes. Protocol
+26 widens every character field from 0–3 to 0–7. `network.nightmares_join` joins as the Male
+Cultist and selects both add-on weapons.
 
 ## Custom maps from data mods (2026-12-09)
 

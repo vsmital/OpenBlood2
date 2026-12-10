@@ -67,14 +67,30 @@ namespace
         fields[2] = 6;
         CHECK(refused(fields, 1));
         fields = ophelia;
-        fields[14] = 18; // A creature weapon (the clown/cultist files hold 18/19).
+        fields[14] = 18; // A creature weapon in retail numbering (the add-on files hold 18/19).
         CHECK(refused(fields, 1));
+        // The add-on numbering's Combat Shotgun and Flayer (MCULTIST.B2C slots 8 and 9).
+        constexpr std::array<std::uint32_t, 15> cultist{4, 0, 4, 4, 3, 1, 1, 2, 4, 6, 9, 12, 15, 18, 19};
+        CharacterLoadout addon;
+        CHECK(decode_b2c(record(cultist), 4, addon, error, true));
+        CHECK((addon.weapons == std::array<std::uint8_t, 9>{1, 2, 4, 6, 9, 12, 15, 52, 53}));
+        JoinProfile cultist_profile;
+        cultist_profile.character = 4;
+        apply_loadout(cultist_profile, addon);
+        CHECK(valid_profile(cultist_profile));
+        cultist_profile.character = 8;
+        CHECK(!valid_profile(cultist_profile));
+        CHECK(!decode_b2c(record(cultist), 4, addon, error)); // The retail edition keeps 18/19 refused.
+        fields = cultist;
+        fields[14] = 20; // Not a player weapon in either numbering.
+        CHECK(!decode_b2c(record(fields), 4, addon, error, true));
         fields[14] = 0x101; // Would wrap to the Beretta as a byte.
         CHECK(refused(fields, 1));
         auto truncated = record(ophelia);
         truncated.pop_back();
         CHECK(!decode_b2c(truncated, 1, again, error) && again == kept);
-        CHECK(character_file_name(3) == std::string("Gabby.b2c") && !character_file_name(4));
+        CHECK(character_file_name(3) == std::string("Gabby.b2c") && character_file_name(7) == std::string("PROPHET.B2C") &&
+              !character_file_name(8));
         return true;
     }
 

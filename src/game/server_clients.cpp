@@ -167,12 +167,12 @@ namespace OpenBlood2
                 else if constexpr (std::is_same_v<T, WonkyVision>)
                     return std::isfinite(value.seconds) && value.seconds >= 0 && value.seconds <= 60;
                 else if constexpr (std::is_same_v<T, FinishHimVoice>)
-                    return value.attacker_character < 4 && value.victim_character < 4;
+                    return value.attacker_character < 8 && value.victim_character < 8;
                 else if constexpr (std::is_same_v<T, PlayerFragged>)
                     return value.victim && value.killer && value.killer_frags >= -1000000 &&
                            value.killer_frags <= 1000000;
                 else if constexpr (std::is_same_v<T, VoiceEvent>)
-                    return value.character >= 0 && value.character < 4 && value.event >= 0 &&
+                    return value.character >= 0 && value.character < 8 && value.event >= 0 &&
                            value.event < (value.group ? 12 : 9);
                 else if constexpr (std::is_same_v<T, InventoryItems>)
                     return valid_hud_items(value);

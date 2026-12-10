@@ -48,15 +48,28 @@ const std::string* CVoiceGroup::GetRandomSoundString(std::mt19937& random)
 }
 void CVoiceMgr::Init(const OpenBlood2::Resources& resources)
 {
-    static constexpr const char* characters[] = {"caleb", "ophelia", "ishmael", "gabriella"};
+    // VMC_CALEB..VMC_GABRIELLA, then the add-on's VMC_MALECULTIST..VMC_PROPHET (`_ADDON` Init); the
+    // latter groups are empty outside the Nightmares edition, whose archive holds their sounds.
+    struct Root
+    {
+        const char *standard, *custom;
+    };
+    static constexpr Root characters[] = {{"sounds/chosen/caleb", "caleb"},
+                                          {"sounds/chosen/ophelia", "ophelia"},
+                                          {"sounds/chosen/ishmael", "ishmael"},
+                                          {"sounds/chosen/gabriella", "gabriella"},
+                                          {"sounds_ao/enemies/m_cultist", "malecultist"},
+                                          {"sounds_ao/enemies/f_cultist", "femalecultist"},
+                                          {"sounds_ao/enemies/souldrudge", "souldrudge"},
+                                          {"sounds_ao/enemies/prophet", "prophet"}};
     static constexpr const char* events[] = {"Idle",    "BigGib", "Pain",    "Kill",   "Death", "Burning",
                                              "Powerup", "Spawn",  "Suicide", "Weapon", "Taunt", "Jump"};
     for (std::size_t c = 0; c < groups.size(); ++c)
         for (std::size_t e = 0; e < groups[c].size(); ++e)
         {
-            const auto suffix = std::string(characters[c]) + '/' + events[e];
             CVoiceGroup next;
-            next.Init(resources, "sounds/chosen/" + suffix, suffix);
+            next.Init(resources, std::string(characters[c].standard) + '/' + events[e],
+                      std::string(characters[c].custom) + '/' + events[e]);
             if (next.sounds == groups[c][e].sounds)
                 next.last = groups[c][e].last;
             groups[c][e] = std::move(next);
@@ -163,7 +176,7 @@ bool CVoiceMgr::PlayEventSound(int character, int event, bool external_camera)
     ++requests;
     if (!IsOkToPlaySound(external_camera))
         return false;
-    if (character < 0 || character >= 4 || event < 0 || event >= 12)
+    if (character < 0 || character >= int(groups.size()) || event < 0 || event >= 12)
     {
         ++failures;
         error = "Invalid voice group";
@@ -183,7 +196,7 @@ bool CVoiceMgr::PlayUniqueSound(int character, int unique, bool external_camera)
     ++requests;
     reason.clear();
     error.clear();
-    if (character < 0 || character >= 4 || unique < 0 || unique >= 9)
+    if (character < 0 || character >= int(played.size()) || unique < 0 || unique >= 9)
     {
         ++failures;
         error = "Unique voice requires Caleb and an original unique ID";

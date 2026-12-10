@@ -6,6 +6,8 @@
 #include "../resource_fixture.h"
 #include "app/multiplayer_setup.h"
 #include "client/network_client.h"
+#include "game/original/WeaponDefs.h"
+#include "net/character_files.h"
 #include "game/game_settings.h"
 #include "game/world_validation.h"
 #include "server/network.h"
@@ -94,9 +96,19 @@ namespace
         NetworkClient addon, plain;
         JoinProfile profile;
         profile.name = "Nightmare";
+        // The add-on Male Cultist joins with MCULTIST.B2C: slots 8 and 9 hold the add-on numbering's
+        // Combat Shotgun (18) and Flayer (19), the port's 52 and 53. The retail edition refuses them.
+        profile.character = 4;
+        CharacterLoadout loadout;
+        CHECK(!load_character_loadout(retail.data_dir, 4, loadout, error));
+        CHECK(load_character_loadout(nightmares.data_dir, 4, loadout, error, true));
+        CHECK((loadout.weapons == std::array<std::uint8_t, 9>{1, 2, 4, 6, 9, 12, 15, 52, 53}) &&
+              (loadout.attributes == std::array<std::uint8_t, 4>{4, 4, 3, 1}));
+        apply_loadout(profile, loadout);
         CHECK(addon.prepare(nightmares, error) && plain.prepare(retail, error));
         auto now = NetworkClient::Clock::now();
         CHECK(addon.connect("127.0.0.1", network.port(), profile, now, error));
+        profile = {};
         profile.name = "Retail";
         CHECK(plain.connect("127.0.0.1", network.port(), profile, now, error));
         bool joined = false;
@@ -113,6 +125,25 @@ namespace
         CHECK(plain.phase() == NetworkClient::Phase::Closed &&
               plain.reason() == reject_text(std::uint32_t(Reject::Edition)));
         CHECK(session.player_count() == 3 && session.bot_count() == 2);
+        // The Male Cultist selects both add-on weapons from its file's slots (keys 9 and 0).
+        const auto select = [&](DBYTE slot, DBYTE weapon)
+        {
+            CHECK(addon.command({CommandKind::WeaponSlot, slot}, error));
+            for (unsigned tick = 0; tick < 120; ++tick)
+            {
+                now += std::chrono::microseconds(16667);
+                CHECK(session.tick(error) && network.pump(now, error) && addon.update(now, {}, true, error));
+                const auto& state = addon.weapons().state();
+                if (state && state->weapons[0] == weapon)
+                    return state->character == 4;
+            }
+            std::cerr << "slot " << int(slot) << " did not select weapon " << int(weapon) << '\n';
+            return false;
+        };
+        CHECK(select(8, WEAP_COMBATSHOTGUN) && select(9, WEAP_FLAYER));
+        const auto& roster = addon.players().roster();
+        CHECK(std::any_of(roster.begin(), roster.end(),
+                          [](const auto& p) { return p.name == "Nightmare" && p.character == 4; }));
         CHECK(addon.disconnect(now));
         CHECK(network.close());
         std::cout << "Nightmares server on bb_techno: add-on client joined beside two bots, retail client refused "

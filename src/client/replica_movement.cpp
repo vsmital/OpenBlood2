@@ -17,7 +17,7 @@ namespace OpenBlood2
     }
     bool ReplicaMovement::stance(int character, float eye_level, bool crouched)
     {
-        if (!valid() || character < 0 || character > 3 || !std::isfinite(eye_level) || eye_level < 0 ||
+        if (!valid() || character < 0 || character > 7 || !std::isfinite(eye_level) || eye_level < 0 ||
             eye_level > 1000)
             return false;
         character_ = character;
@@ -43,7 +43,7 @@ namespace OpenBlood2
                                bool crouched)
     {
         if (state.owner.world || !owner.world || owner.world != collision_.frame().world || !revision ||
-            character < 0 || character > 3 || !std::isfinite(eye_level) || eye_level < 0 || eye_level > 1000)
+            character < 0 || character > 7 || !std::isfinite(eye_level) || eye_level < 0 || eye_level > 1000)
             return false;
         const auto* collider = collision_.get(owner.object);
         if (!collider || collider->type != OT_MODEL || collider->attached)

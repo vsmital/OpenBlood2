@@ -14,7 +14,7 @@ namespace OpenBlood2
             portraits_[i] = canvas_.CreateSurfaceFromBitmap(portraits[i]);
         const auto* bar = canvas_.CreateSurfaceFromBitmap("interface/fragbar/fragbar.pcx");
         if (!canvas_.load_font("interface/fragbar/frag_font_1.pcx", "interface/fragbar/frag_font_1.fnt", font_) ||
-            !bar || !std::all_of(portraits_.begin(), portraits_.end(), [](auto* p) { return p; }))
+            !bar || !std::all_of(portraits_.begin(), portraits_.begin() + 4, [](auto* p) { return p; }))
         {
             error = canvas_.error;
             return false;
@@ -24,8 +24,14 @@ namespace OpenBlood2
             error = "Invalid frag bar dimensions";
             return false;
         }
+        // `_ADDON` FragInfo: the add-on characters' pictures, present only with the Nightmares archive
+        // (only a Nightmares game has those players). A missing one is drawn as nothing, like a NULL surface.
+        static constexpr const char* addon[]{"interface_ao/fragbar/mc_frag.pcx", "interface_ao/fragbar/fc_frag.pcx",
+                                             "interface_ao/fragbar/sd_frag.pcx", "interface_ao/fragbar/p_frag.pcx"};
+        for (unsigned i = 0; i < 4; ++i)
+            portraits_[4 + i] = canvas_.find(addon[i]) ? canvas_.CreateSurfaceFromBitmap(addon[i]) : nullptr;
         for (const auto* portrait : portraits_)
-            if (portrait->width > bar->width || portrait->height > bar->height)
+            if (portrait && (portrait->width > bar->width || portrait->height > bar->height))
             {
                 error = "Invalid frag portrait dimensions";
                 return false;
@@ -66,7 +72,7 @@ namespace OpenBlood2
             return false;
         }
         for (const auto& p : players)
-            if (p.character >= 4 || p.name.empty() || p.name.size() > 100)
+            if (p.character >= 8 || p.name.empty() || p.name.size() > 100)
             {
                 error = "Invalid frag table player";
                 return false;
@@ -104,7 +110,7 @@ namespace OpenBlood2
             }
             const int text_y = row + int((bar_->height - font_.height) / 2);
             // Original unknown-ping branch; measured pings remain separate.
-            draw_player("(-) " + p.name, int(portrait->width), text_y);
+            draw_player("(-) " + p.name, portrait ? int(portrait->width) : 0, text_y);
             font_.draw(surface_, std::to_string(p.frags), int(bar_->width) - 20, text_y, 1);
         }
         for (std::size_t i = 0; i < surface_.rgba.size(); i += 4)
@@ -128,7 +134,7 @@ namespace OpenBlood2
             return false;
         }
         for (const auto& p : players)
-            if (p.character >= 4 || p.team < 1 || p.team > 2 || p.name.empty() || p.name.size() > 100)
+            if (p.character >= 8 || p.team < 1 || p.team > 2 || p.name.empty() || p.name.size() > 100)
             {
                 error = "Invalid team table player";
                 return false;
@@ -211,7 +217,7 @@ namespace OpenBlood2
                     canvas_.DrawSurfaceToSurface(&surface_, portrait, nullptr, left, top);
                 }
                 const int text_y = top + int((bar_->height - font_.height) / 2);
-                const int text_x = left + int(portrait->width);
+                const int text_x = left + (portrait ? int(portrait->width) : 0);
                 if (team)
                 {
                     const HudRect label{text_x, text_y, std::min(text_x + 145, left + int(bar_->width) - 56),

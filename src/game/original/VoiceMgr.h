@@ -35,8 +35,8 @@ class CVoiceMgr
     bool PlayUniqueSound(int character, int unique, bool external_camera);
     bool PlaySound(std::string_view resource, bool stream, float delay = .5f);
     bool IsOkToPlaySound(bool external_camera);
-    std::array<std::array<CVoiceGroup, 12>, 4> groups;
-    std::array<std::array<bool, 9>, 4> played{};
+    std::array<std::array<CVoiceGroup, 12>, 8> groups;
+    std::array<std::array<bool, 9>, 8> played{};
     OpenBlood2::SoundId voice = 0;
     float next_play_time = 0;
     bool on = true;

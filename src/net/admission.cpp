@@ -51,14 +51,14 @@ namespace OpenBlood2::Net
     } // namespace
     bool valid_profile(const JoinProfile& p)
     {
-        return !p.name.empty() && p.name.size() <= 100 && p.character < 4 && p.skin < 7 && p.team <= 2 &&
+        return !p.name.empty() && p.name.size() <= 100 && p.character < 8 && p.skin < 7 && p.team <= 2 &&
                std::all_of(
                    p.name.begin(), p.name.end(), [](unsigned char c) { return c >= 32 && c != 127; }) &&
                std::all_of(
                    p.attributes.begin(), p.attributes.end(), [](auto v) { return v >= 1 && v <= 5; }) &&
                std::all_of(
                    p.weapons.begin(), p.weapons.end(),
-                   [](auto v) { return v == 0 || ((v & 127) >= 1 && (v & 127) <= 17); });
+                   [](auto v) { return v == 0 || ((v & 127) >= 1 && (v & 127) <= 17) || v == 52 || v == 53; });
     }
     bool encode_admission(const AdmissionMessage& message, std::vector<std::uint8_t>& bytes)
     {

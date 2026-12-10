@@ -18,6 +18,8 @@ namespace OpenBlood2
             return false;
         }
         addon = config.nightmares;
+        if (!addon && character > 3)
+            character = 0; // The add-on characters leave with the Nightmares edition.
         for (const auto& [path, entry] : resources.index())
             if (multiplayer_map_path(path, GAMETYPE_BLOODBATH, addon) ||
                 multiplayer_map_path(path, GAMETYPE_CTF, addon))
@@ -54,7 +56,7 @@ namespace OpenBlood2
             error = std::move(message);
             return false;
         };
-        if (name.back() || address.back() || character < 0 || character > 3 || team < 0 || team > 2)
+        if (name.back() || address.back() || character < 0 || character > (addon ? 7 : 3) || team < 0 || team > 2)
             return fail("network.invalid_profile", "Choose a valid player name, character and team.");
         Net::JoinProfile profile;
         profile.name = name.data();

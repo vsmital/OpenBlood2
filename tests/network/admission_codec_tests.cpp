@@ -70,7 +70,7 @@ namespace
         ready.profile.name = "";
         CHECK(reject(ready));
         ready.profile = {};
-        ready.profile.character = 4;
+        ready.profile.character = 8; // Past the add-on characters 4-7.
         CHECK(reject(ready));
         ready.profile = {};
         for (std::uint8_t team = 0; team <= 2; ++team)

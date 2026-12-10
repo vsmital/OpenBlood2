@@ -49,7 +49,7 @@ namespace OpenBlood2
         bool teams_ = false;
         HudFont font_;
         const HudSurface* bar_ = nullptr;
-        std::array<const HudSurface*, 4> portraits_{};
+        std::array<const HudSurface*, 8> portraits_{};
         HudSurface surface_;
         std::vector<Net::RosterPlayer> previous_;
         unsigned width_ = 0, height_ = 0;

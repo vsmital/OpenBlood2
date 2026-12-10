@@ -63,7 +63,7 @@ namespace
             return !encode_effect(e, unchanged) && unchanged == std::vector<std::uint8_t>{42};
         };
         CHECK(rejects(ExplosionRecipe{ExplosionComponent(6), 0, {}, {0, 1, 0}}));
-        CHECK(rejects(ExplosionRecipe{ExplosionComponent::Models, 32, {}, {0, 1, 0}}));
+        CHECK(rejects(ExplosionRecipe{ExplosionComponent::Models, 37, {}, {0, 1, 0}}));
         CHECK(rejects(ExplosionRecipe{ExplosionComponent::Models, 0, {}, {}}));
         auto flesh = std::get<FleshRecipe>(effect_fixture::sample(6).recipe);
         flesh.count = 256;

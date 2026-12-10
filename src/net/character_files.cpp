@@ -33,12 +33,14 @@ namespace OpenBlood2::Net
 
     const char* character_file_name(std::uint8_t character)
     {
-        static constexpr std::array<const char*, 4> names{"Caleb.b2c", "Ophelia.b2c", "Ishmael.b2c", "Gabby.b2c"};
+        static constexpr std::array<const char*, 8> names{"Caleb.b2c",    "Ophelia.b2c",  "Ishmael.b2c",
+                                                          "Gabby.b2c",    "MCULTIST.B2C", "FCULTIST.B2C",
+                                                          "SOULDRUD.B2C", "PROPHET.B2C"};
         return character < names.size() ? names[character] : nullptr;
     }
 
     bool decode_b2c(std::span<const std::uint8_t> bytes, std::uint8_t character, CharacterLoadout& output,
-                    std::string& error)
+                    std::string& error, bool addon)
     {
         if (bytes.size() < b2c_record_bytes)
         {
@@ -69,7 +71,10 @@ namespace OpenBlood2::Net
         }
         for (std::size_t i = 0; i < loadout.weapons.size(); ++i)
         {
-            const auto value = fields[6 + i];
+            auto value = fields[6 + i];
+            // The add-on's two player weapons follow the Chosen's 17 (WeaponDefs.h superset IDs 52, 53).
+            if (addon && ((value & 127) == 18 || (value & 127) == 19))
+                value = (value & ~127u) | ((value & 127) == 18 ? 52u : 53u);
             loadout.weapons[i] = std::uint8_t(value);
             // The same bounds as a joining profile: none, or a player weapon (dual-hand bit allowed).
             JoinProfile probe;
@@ -86,7 +91,7 @@ namespace OpenBlood2::Net
     }
 
     bool load_character_loadout(const std::filesystem::path& data_dir, std::uint8_t character, CharacterLoadout& output,
-                                std::string& error)
+                                std::string& error, bool addon)
     {
         const auto* name = character_file_name(character);
         if (!name)
@@ -115,7 +120,7 @@ namespace OpenBlood2::Net
             error = path->filename().string() + " cannot be read";
             return false;
         }
-        if (!decode_b2c(bytes, character, output, error))
+        if (!decode_b2c(bytes, character, output, error, addon))
         {
             error = path->filename().string() + ": " + error;
             return false;

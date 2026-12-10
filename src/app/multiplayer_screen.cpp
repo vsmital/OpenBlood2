@@ -38,12 +38,19 @@ namespace OpenBlood2
         struct CharacterLabel
         {
             unsigned resource;
+            const char* key;
             const char* english;
         };
-        constexpr CharacterLabel characters[]{{IDS_MENU_CHARSELECT_CALEB, "Caleb"},
-                                              {IDS_MENU_CHARSELECT_OPHELIA, "Ophelia"},
-                                              {IDS_MENU_CHARSELECT_ISHMAEL, "Ishmael"},
-                                              {IDS_MENU_CHARSELECT_GABRIELLA, "Gabriella"}};
+        // The Nightmares add-on's four multiplayer characters follow the Chosen; the original
+        // ConfigMgr names them in English only (no string resource).
+        constexpr CharacterLabel characters[]{{IDS_MENU_CHARSELECT_CALEB, nullptr, "Caleb"},
+                                              {IDS_MENU_CHARSELECT_OPHELIA, nullptr, "Ophelia"},
+                                              {IDS_MENU_CHARSELECT_ISHMAEL, nullptr, "Ishmael"},
+                                              {IDS_MENU_CHARSELECT_GABRIELLA, nullptr, "Gabriella"},
+                                              {0, "network.male_cultist", "Male Cultist"},
+                                              {0, "network.female_cultist", "Female Cultist"},
+                                              {0, "network.soul_drudge", "Soul Drudge"},
+                                              {0, "network.prophet", "Prophet"}};
 
         std::size_t previous_character(const std::string& value, std::size_t cursor)
         {
@@ -279,7 +286,8 @@ namespace OpenBlood2
             case MenuPage::MultiplayerProfile:
             {
                 const auto& character = characters[setup_.character];
-                const auto name = locale_->text(character.resource, character.english);
+                const auto name = character.resource ? locale_->text(character.resource, character.english)
+                                                     : locale_->text(character.key, character.english);
                 value(Name, player_name, setup_.name.data(), false);
                 value(Character, {"network.character", "Character"},
                       font_ && font_->supports(name) ? name : character.english);
@@ -448,7 +456,7 @@ namespace OpenBlood2
                 begin_edit(menu, option, window);
                 break;
             case Character:
-                cycle(setup_.character, 4);
+                cycle(setup_.character, setup_.addon ? 8 : 4);
                 break;
             case Team:
                 cycle(setup_.team, 3);

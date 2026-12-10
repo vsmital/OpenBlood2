@@ -88,7 +88,7 @@ namespace OpenBlood2::Net
         }
         bool valid(const ExplosionRecipe& s)
         {
-            return s.component <= ExplosionComponent::Lights && s.type <= 31 && vector(s.position) &&
+            return s.component <= ExplosionComponent::Lights && s.type <= 36 && vector(s.position) &&
                    vector(s.normal) && length2(s.normal) >= 1e-12f;
         }
         bool valid(const FleshRecipe& s)

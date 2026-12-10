@@ -113,7 +113,7 @@ namespace
         }
         auto before = edge;
         CHECK(!announcer.frag(0, {"", 0}, {"V", 0}, false, resources, edge) && edge.text == before.text);
-        CHECK(!announcer.finish({0, 4, 0}, resources, edge) && edge.file == before.file);
+        CHECK(!announcer.finish({0, 8, 0}, resources, edge) && edge.file == before.file);
         CHECK(files.size() == 209 && selections == 3456);
         // Exact absent source paths observed in the mounted retail data. Accept
         // an installation supplying them, but never mask a new missing resource.

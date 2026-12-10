@@ -313,7 +313,7 @@ namespace OpenBlood2
     bool ClientAnnouncer::frag(std::uint16_t index, const AnnouncerPlayer& killer, const AnnouncerPlayer& victim,
                                bool suicide, const Resources& resources, Conversation& out, std::string* caption)
     {
-        if (killer.character >= 4 || victim.character >= 4 || killer.name.empty() || victim.name.empty() ||
+        if (killer.character >= 8 || victim.character >= 8 || killer.name.empty() || victim.name.empty() ||
             killer.name.size() > 100 || victim.name.size() > 100 || killer.name.find('\0') != killer.name.npos ||
             victim.name.find('\0') != victim.name.npos)
         {
@@ -330,7 +330,7 @@ namespace OpenBlood2
     bool ClientAnnouncer::finish(const FinishHimVoice& event, const Resources& resources, Conversation& out,
                                  std::string* caption)
     {
-        if (event.attacker_character >= 4 || event.victim_character >= 4)
+        if (event.attacker_character >= 8 || event.victim_character >= 8)
         {
             error = "Invalid humiliation announcer character";
             return false;

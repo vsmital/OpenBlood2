@@ -143,7 +143,7 @@ namespace
         auto& vm = g.client_shell.voice_manager;
         auto* p = g.server_shell.Player(g.local_client);
         std::string error;
-        CHECK(g.server.SendToClient(g.local_client, VoiceEvent{true, 4, 9}) == DE_INVALIDPARAMS);
+        CHECK(g.server.SendToClient(g.local_client, VoiceEvent{true, 8, 9}) == DE_INVALIDPARAMS);
         CHECK(g.server.SendToClient(g.local_client, VoiceEvent{false, 0, 9}) == DE_INVALIDPARAMS);
         CHECK(p->PlayVoiceUniqueEventOnClient(0) && g.pump_player_messages(error) && vm.voice);
         const auto first = vm.voice;

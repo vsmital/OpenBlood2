@@ -71,7 +71,7 @@ namespace OpenBlood2
             Net::CharacterLoadout loadout;
             std::string loadout_error;
             bot_loadouts_[character].reset();
-            if (Net::load_character_loadout(config.data_dir, character, loadout, loadout_error))
+            if (Net::load_character_loadout(config.data_dir, character, loadout, loadout_error, config.nightmares))
                 bot_loadouts_[character] = loadout;
             else
                 warnings_.push_back("Bot loadout: " + loadout_error + "; using weapons 1-9 and default attributes");
