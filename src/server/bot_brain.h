@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace OpenBlood2
 {
@@ -38,6 +39,15 @@ namespace OpenBlood2
     // key, a duplicate, a value out of bounds or a file over 16 KiB leaves `table`
     // unchanged and fails. An absent file is not an error (`found` false).
     bool load_bot_skills(const std::filesystem::path&, BotSkillTable& table, bool& found, std::string& error);
+    // The same file may also hold one `characters=` line: the characters bots join as,
+    // in order and repeating (bot i plays entry i mod count), 1..16 comma-separated
+    // names: caleb, ophelia, ishmael, gabriella (or gabby), and the add-on's
+    // malecultist, femalecultist, souldrudge, prophet (case, spaces and '-'/'_'
+    // ignored). `characters` is left unchanged when the file has no such line.
+    bool load_bot_skills(const std::filesystem::path&, BotSkillTable& table, std::vector<std::uint8_t>& characters,
+                         bool& found, std::string& error);
+    // Character numbers of the bot_skills.cfg names above, or -1.
+    int bot_character(std::string_view name);
 
     // How a bot uses one player weapon. Hitscan weapons aim straight at the body;
     // projectile ones lead the target by `speed`. Ranges are the preferred band.

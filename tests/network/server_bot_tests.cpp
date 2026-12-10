@@ -55,6 +55,14 @@ namespace
                 CHECK(bot_profile(j).name != profile.name);
         }
         CHECK(bot_profile(0).name == "Caleb (bot)" && bot_profile(5).name == "Ophelia (bot 2)");
+        // A configured list repeats in order; names count each character's own bots.
+        const std::vector<std::uint8_t> chosen{2, 2, 7};
+        CHECK(bot_profile(0, chosen).name == "Ishmael (bot)" && bot_profile(1, chosen).name == "Ishmael (bot 2)" &&
+              bot_profile(2, chosen).name == "Prophet (bot)" && bot_profile(2, chosen).character == 7 &&
+              bot_profile(3, chosen).name == "Ishmael (bot 3)" && bot_profile(5, chosen).name == "Prophet (bot 2)");
+        for (std::uint64_t i = 0; i < 16; ++i)
+            for (std::uint64_t j = 0; j < i; ++j)
+                CHECK(bot_profile(j, chosen).name != bot_profile(i, chosen).name);
         MultiplayerRules rules;
         CHECK(rules.bots == 0 && rules.valid());
         CHECK(parse_match_option("--bots", "15", rules) && rules.bots == 15 && rules.valid());
@@ -121,6 +129,28 @@ namespace
             CHECK(refused("1.reaction=0.5x\n"));            // Trailing text.
             CHECK(refused("1reaction=1\n"));                // Malformed key.
             CHECK(refused(std::string(17 * 1024, '#')));    // Over 16 KiB.
+            // characters=: names in order, add-on ones included; all or nothing.
+            std::vector<std::uint8_t> characters{9};
+            CHECK(write("characters = Ishmael, gabby,Soul-Drudge, prophet\n1.reaction=2\n") &&
+                  load_bot_skills(path, table, characters, found, error) &&
+                  (characters == std::vector<std::uint8_t>{2, 3, 6, 7}) && table[0].reaction == 2);
+            CHECK(write("1.reaction=2\n") && load_bot_skills(path, table, characters, found, error) &&
+                  characters.size() == 4); // No line: unchanged.
+            const auto refused_list = [&](std::string_view text)
+            {
+                auto before = table;
+                auto list = characters;
+                return write(text) && !load_bot_skills(path, before, list, found, error) && before == table &&
+                       list == characters;
+            };
+            CHECK(refused_list("characters=caleb,nobody\n"));
+            CHECK(refused_list("characters=caleb,\n"));
+            CHECK(refused_list("characters=caleb\ncharacters=ophelia\n"));
+            CHECK(refused_list("characters=" + std::string(16, 'x') + "\n"));
+            std::string seventeen = "characters=caleb";
+            for (int i = 0; i < 16; ++i)
+                seventeen += ",caleb";
+            CHECK(refused_list(seventeen + "\n"));
             std::filesystem::remove(path);
             // The shipped example lists exactly the built-in values.
             if (example)
@@ -879,8 +909,8 @@ namespace
         CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
         for (const auto& warning : session.take_warnings())
             CHECK(warning.find("loadout") == std::string::npos);
-        for (const auto& loadout : session.bot_loadouts())
-            CHECK(loadout.has_value());
+        for (std::size_t c = 0; c < session.bot_loadouts().size(); ++c)
+            CHECK(session.bot_loadouts()[c].has_value() == (c < 4)); // Add-on files: Nightmares only.
         CHECK((session.bot_loadouts()[1]->weapons == std::array<std::uint8_t, 9>{1, 5, 2, 7, 10, 3, 12, 14, 15}));
         for (unsigned i = 0; i < 3; ++i)
             CHECK(session.tick(error));
@@ -910,6 +940,52 @@ namespace
         CHECK(seen == (std::array<bool, 4>{true, true, true, true}));
         CHECK(session.bot_failures == 0);
         std::cout << "Retail bot loadouts: four characters joined with their Players files\n";
+        return true;
+    }
+    // bot_skills.cfg characters=: the add-on Prophet is skipped in a retail game
+    // and joins a Nightmares one with its own file.
+    bool characters(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        MultiplayerRules rules;
+        rules.end = MatchEnd::Never;
+        std::filesystem::path user;
+        CHECK(user_directory(user, error));
+        const auto file = user / "bot_skills.cfg";
+        struct Remove
+        {
+            std::filesystem::path path;
+            ~Remove()
+            {
+                std::error_code ec;
+                std::filesystem::remove(path, ec); // Also after a failed check.
+            }
+        } cleanup{file};
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << "characters=prophet, ishmael\n";
+        }
+        for (const bool nightmares : {false, true})
+        {
+            Config chosen = config;
+            chosen.nightmares = nightmares;
+            MultiplayerRules two = rules;
+            two.bots = 2;
+            ServerSession configured;
+            CHECK(configured.start(chosen, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, two));
+            bool skipped = false;
+            for (const auto& warning : configured.take_warnings())
+                skipped |= warning.find("add-on characters skipped") != std::string::npos;
+            const auto names = configured.bot_names();
+            if (nightmares)
+                CHECK(!skipped && (names == std::vector<std::string>{"Prophet (bot)", "Ishmael (bot)"}) &&
+                      configured.bot_loadouts()[7].has_value());
+            else
+                CHECK(skipped && (names == std::vector<std::string>{"Ishmael (bot)", "Ishmael (bot 2)"}));
+        }
+        std::cout << "Configured bot characters: add-on Prophet skipped in retail, joined in Nightmares\n";
         return true;
     }
     bool alternate(const char* data, const char* only)
@@ -2322,6 +2398,8 @@ int main(int argc, char** argv)
         return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "loadouts")
         return loadouts(argv[2]) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "characters")
+        return characters(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "host_thread")
         return host_thread(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "mines")

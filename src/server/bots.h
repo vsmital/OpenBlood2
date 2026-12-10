@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -224,5 +225,7 @@ namespace OpenBlood2
 
     // Original Chosen names in character order; the bot suffix keeps roster
     // entries distinguishable without a protocol change.
-    Net::JoinProfile bot_profile(std::uint64_t index);
+    // Bot `index` plays characters[index mod size] (the four Chosen when empty) and is
+    // named after it, numbered among earlier bots of the same character.
+    Net::JoinProfile bot_profile(std::uint64_t index, std::span<const std::uint8_t> characters = {});
 } // namespace OpenBlood2

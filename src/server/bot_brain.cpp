@@ -7,7 +7,9 @@
 #include <charconv>
 #include <fstream>
 #include <cmath>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace OpenBlood2
 {
@@ -72,7 +74,33 @@ namespace OpenBlood2
                                return std::isfinite(value) && value >= field.low && value <= field.high;
                            });
     }
+    int bot_character(std::string_view name)
+    {
+        std::string key;
+        for (const char c : name)
+            if (c != ' ' && c != '\t' && c != '-' && c != '_')
+                key += char(std::tolower(static_cast<unsigned char>(c)));
+        static constexpr std::array<std::pair<std::string_view, int>, 9> names{{{"caleb", 0},
+                                                                                {"ophelia", 1},
+                                                                                {"ishmael", 2},
+                                                                                {"gabriella", 3},
+                                                                                {"gabby", 3},
+                                                                                {"malecultist", 4},
+                                                                                {"femalecultist", 5},
+                                                                                {"souldrudge", 6},
+                                                                                {"prophet", 7}}};
+        for (const auto& [text, character] : names)
+            if (key == text)
+                return character;
+        return -1;
+    }
     bool load_bot_skills(const std::filesystem::path& path, BotSkillTable& table, bool& found, std::string& error)
+    {
+        std::vector<std::uint8_t> characters;
+        return load_bot_skills(path, table, characters, found, error);
+    }
+    bool load_bot_skills(const std::filesystem::path& path, BotSkillTable& table, std::vector<std::uint8_t>& characters,
+                         bool& found, std::string& error)
     {
         error.clear();
         found = false;
@@ -97,6 +125,7 @@ namespace OpenBlood2
             return false;
         }
         auto next = table;
+        std::optional<std::vector<std::uint8_t>> roster;
         std::array<std::array<bool, skill_fields.size()>, 5> seen{};
         std::string line;
         unsigned number = 0;
@@ -112,6 +141,27 @@ namespace OpenBlood2
                 return false;
             };
             const auto equals = entry.find('='), dot = entry.find('.');
+            if (equals != entry.npos && trim(entry.substr(0, equals)) == "characters")
+            {
+                if (roster)
+                    return fail("duplicate key");
+                roster.emplace();
+                auto list = trim(entry.substr(equals + 1));
+                while (true)
+                {
+                    const auto comma = list.find(',');
+                    const int character = bot_character(trim(list.substr(0, comma)));
+                    if (character < 0)
+                        return fail("unknown character");
+                    if (roster->size() == 16)
+                        return fail("more than 16 characters");
+                    roster->push_back(std::uint8_t(character));
+                    if (comma == list.npos)
+                        break;
+                    list.remove_prefix(comma + 1);
+                }
+                continue;
+            }
             if (equals == entry.npos || dot == entry.npos || dot > equals || dot != 1 || entry[0] < '1' ||
                 entry[0] > '5')
                 return fail("expected level.field=value with level 1..5");
@@ -139,6 +189,8 @@ namespace OpenBlood2
             return false;
         }
         table = next;
+        if (roster)
+            characters = std::move(*roster);
         return true;
     }
 

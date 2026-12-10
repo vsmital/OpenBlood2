@@ -39,6 +39,11 @@ engine (SDL3/SDL_GPU). This is a fork of
   awareness and hearing. Copy `config/bot_skills.example.cfg` (shipped in every
   archive), keep only the lines you change, and edit them. A file with an invalid
   value is ignored as a whole, and the match logs why.
+- **Bot characters.** A `characters=` line in the same `bot_skills.cfg` picks who
+  the bots play, in order and repeating, for example
+  `characters=caleb, caleb, ophelia, prophet`. The add-on characters
+  (`malecultist`, `femalecultist`, `souldrudge`, `prophet`) are used only in a
+  Nightmares game and skipped otherwise.
 - **Character loadouts.** As in the original, each character joins a network game
   with the weapons and attributes of its file in the game's `Players` folder
   (`Caleb.b2c`, `Ophelia.b2c`, `Ishmael.b2c`, `Gabby.b2c`); pickups only add

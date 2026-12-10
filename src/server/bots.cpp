@@ -21,14 +21,23 @@
 
 namespace OpenBlood2
 {
-    Net::JoinProfile bot_profile(std::uint64_t index)
+    Net::JoinProfile bot_profile(std::uint64_t index, std::span<const std::uint8_t> characters)
     {
-        static constexpr std::array<const char*, 4> names{"Caleb", "Ophelia", "Ishmael", "Gabriella"};
+        static constexpr std::array<const char*, 8> names{"Caleb",          "Ophelia",     "Ishmael", "Gabriella",
+                                                          "Male Cultist",   "Female Cultist", "Soul Drudge", "Prophet"};
+        static constexpr std::array<std::uint8_t, 4> chosen{0, 1, 2, 3};
+        if (characters.empty())
+            characters = chosen;
+        const auto pick = [&](std::uint64_t i) { return characters[i % characters.size()] % names.size(); };
         Net::JoinProfile profile;
-        profile.character = std::uint8_t(index % names.size());
+        profile.character = std::uint8_t(pick(index));
+        // Numbered among the earlier bots playing the same character.
+        unsigned same = 0;
+        for (std::uint64_t i = 0; i < index; ++i)
+            same += pick(i) == profile.character;
         profile.name = std::string(names[profile.character]) + " (bot";
-        if (index >= names.size())
-            profile.name += " " + std::to_string(index / names.size() + 1);
+        if (same)
+            profile.name += " " + std::to_string(same + 1);
         profile.name += ")";
         return profile; // Absent-B2C attributes/weapons (spawn_bot applies the file), automatic team.
     }
@@ -1512,11 +1521,12 @@ namespace OpenBlood2
         std::uint64_t index = 0;
         while (index < Net::max_players &&
                std::any_of(bots_.begin(), bots_.end(),
-                           [&](const auto& b) { return b->profile.name == bot_profile(index).name; }))
+                           [&](const auto& b)
+                           { return b->profile.name == bot_profile(index, bot_characters_).name; }))
             ++index;
         auto bot = std::make_unique<Bot>(bot_collision_.world());
         bot->random.seed(std::uint32_t(index + 1));
-        bot->profile = bot_profile(index);
+        bot->profile = bot_profile(index, bot_characters_);
         if (const auto& loadout = bot_loadouts_[bot->profile.character])
             Net::apply_loadout(bot->profile, *loadout);
         if (!join_bot(*bot, error))

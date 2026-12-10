@@ -3,6 +3,7 @@
 #include "game/client_replication.h"
 #include "game/game_settings.h"
 #include "game/original/AI_Mgr.h"
+#include "game/original/CharacterProfiles.h"
 #include "game/original/FlagObjects.h"
 #include "game/original/SoccerObjects.h"
 #include "engine/world_model.h"
@@ -61,18 +62,28 @@ namespace OpenBlood2
         // (bot skill is tuning, never a reason to refuse a match) and is reported.
         bot_skills_ = default_bot_skills();
         bot_skills_file = false;
+        bot_characters_.clear();
         if (std::filesystem::path user; user_directory(user, error))
         {
             std::string skills_error;
-            if (!load_bot_skills(user / "bot_skills.cfg", bot_skills_, bot_skills_file, skills_error))
+            if (!load_bot_skills(user / "bot_skills.cfg", bot_skills_, bot_characters_, bot_skills_file, skills_error))
                 warnings_.push_back("Bot skills unchanged: " + skills_error);
         }
+        // Add-on characters play only in a Nightmares game (character_available).
+        const auto before = bot_characters_.size();
+        std::erase_if(bot_characters_, [&](std::uint8_t c) { return !character_available(c, true, config.nightmares); });
+        if (bot_characters_.size() != before)
+            warnings_.push_back(bot_characters_.empty()
+                                    ? "Bot characters: none playable in this edition; using the four Chosen"
+                                    : "Bot characters: add-on characters skipped outside Nightmares");
         // Bots carry their character's original multiplayer file like a human client.
         for (std::uint8_t character = 0; character < bot_loadouts_.size(); ++character)
         {
             Net::CharacterLoadout loadout;
             std::string loadout_error;
             bot_loadouts_[character].reset();
+            if (!character_available(character, true, config.nightmares))
+                continue;
             if (Net::load_character_loadout(config.data_dir, character, loadout, loadout_error, config.nightmares))
                 bot_loadouts_[character] = loadout;
             else

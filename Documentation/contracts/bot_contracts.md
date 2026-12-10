@@ -73,8 +73,18 @@ collision replica shared by all bots.
     free (after the profile check).
   - Since B4, evicted bots return when a slot frees up (see B4 below).
 - **Profiles.**
-  - Names follow the original Chosen in character order: `Caleb (bot)`,
+  - By default bots play the original Chosen in character order: `Caleb (bot)`,
     `Ophelia (bot)`, and so on, then `Caleb (bot 2)` for the second round.
+  - A `characters=` line in the user `bot_skills.cfg` (2026-12-10) replaces that
+    order: 1–16 comma-separated names (`caleb`, `ophelia`, `ishmael`, `gabriella`
+    or `gabby`, `malecultist`, `femalecultist`, `souldrudge`, `prophet`; case,
+    spaces, `-` and `_` ignored), repeated as needed; bot *i* plays entry *i* mod
+    the count. A bot is numbered among earlier bots of the same character
+    (`Ishmael (bot 2)`). The line follows the file's all-or-nothing rule (an
+    unknown name, an empty entry, a second line or a 17th entry discards the
+    file). Add-on characters are dropped outside a Nightmares game
+    (`character_available`) with a session warning; if none remain, the four
+    Chosen are used. Add-on character files are read only in Nightmares games.
   - Each bot carries its character's retail character file (`Players/Caleb.b2c`,
     `Ophelia.b2c`, `Ishmael.b2c`, `Gabby.b2c`): its attributes and the weapon of
     every slot, read once when the session starts, exactly as a human client sends
