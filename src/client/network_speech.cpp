@@ -1,5 +1,6 @@
 #include "client/network_speech.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 namespace OpenBlood2
 {
@@ -199,6 +200,40 @@ namespace OpenBlood2
                         ++flag_notices;
                     }
                 }
+            }
+        }
+        else if (const auto* goal = std::get_if<Net::GoalEvent>(&event.value))
+        {
+            ++goal_events;
+            // Original SMSG_SOCCERGOAL: a random cheer for a scoring or zero-value goal, else a boo.
+            static constexpr std::array<const char*, 2> cheers{"sounds_ao/events/cheer1.wav",
+                                                               "sounds_ao/events/cheer2.wav"};
+            static constexpr std::array<const char*, 3> boos{"sounds_ao/events/boo1.wav", "sounds_ao/events/boo2.wav",
+                                                             "sounds_ao/events/boo3.wav"};
+            SoundParameters sound;
+            sound.resource = goal->frags >= 0
+                                 ? cheers[std::uniform_int_distribution<std::size_t>(0, 1)(crowd_random_)]
+                                 : boos[std::uniform_int_distribution<std::size_t>(0, 2)(crowd_random_)];
+            sound.space = SoundSpace::Local;
+            sound.priority = 1;
+            sound.reverb_requested = false;
+            retire_flag_voices();
+            if (auto id = audio_.play_voice(resources_, sound, goal_sound_error))
+            {
+                flag_voices_.push_back(id);
+                ++goal_sounds;
+            }
+            const bool local = goal->scorer == joined_.object;
+            const auto scorer =
+                std::find_if(roster.begin(), roster.end(), [&](const auto& p) { return p.object == goal->scorer; });
+            std::string text;
+            if (!local && scorer == roster.end())
+                ++missing_players; // Original GetPlayerName failure prints nothing.
+            else if (announcer.goal_notice(local ? std::string_view{} : std::string_view(scorer->name), goal->team,
+                                           goal->frags, local, resources_, text))
+            {
+                notice(std::move(text));
+                ++goal_notices;
             }
         }
         else if (const auto* finish = std::get_if<FinishHimVoice>(&event.value))

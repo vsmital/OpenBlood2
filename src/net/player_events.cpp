@@ -156,6 +156,23 @@ namespace OpenBlood2::Net
                 else if constexpr (std::is_same_v<T, FragEvent>)
                     return object(v.victim, true) && object(v.killer, true) && v.killer_frags >= -1000000 &&
                            v.killer_frags <= 1000000 && team_scores(v.team_frags);
+                else if constexpr (std::is_same_v<T, GoalEvent>)
+                    return object(v.scorer, true) && v.team >= 1 && v.team <= 2 && v.frags >= -1000000 &&
+                           v.frags <= 1000000 && v.scorer_frags >= -1000000 && v.scorer_frags <= 1000000 &&
+                           team_scores(v.team_frags);
+                else if constexpr (std::is_same_v<T, PingTimes>)
+                {
+                    if (v.pings.size() > max_players)
+                        return false;
+                    std::uint64_t previous = 0;
+                    for (const auto& p : v.pings)
+                    {
+                        if (p.player <= previous)
+                            return false;
+                        previous = p.player;
+                    }
+                    return true;
+                }
                 else if constexpr (std::is_same_v<T, PlayerRoster>)
                 {
                     if (v.players.empty() || v.players.size() > max_players || !network_game_type(v.mode) ||
@@ -362,6 +379,24 @@ namespace OpenBlood2::Net
                     for (const auto ammo : v.alternate_ammunition)
                         w.f32(ammo);
                     w.u8(v.alive | v.input_enabled << 1 | v.fire_allowed << 2 | v.binoculars << 3);
+                }
+                else if constexpr (std::is_same_v<T, PingTimes>)
+                {
+                    w.u8(std::uint8_t(v.pings.size()));
+                    for (const auto& p : v.pings)
+                    {
+                        w.u64(p.player);
+                        w.u16(p.ms);
+                    }
+                }
+                else if constexpr (std::is_same_v<T, GoalEvent>)
+                {
+                    id(w, v.scorer);
+                    w.u32(std::uint32_t(v.frags + 1000000));
+                    w.u8(v.team);
+                    w.u32(std::uint32_t(v.scorer_frags + 1000000));
+                    for (auto score : v.team_frags)
+                        w.u32(std::uint32_t(score + 1000000));
                 }
                 else if constexpr (std::is_same_v<T, CameraState>)
                 {
@@ -645,6 +680,37 @@ namespace OpenBlood2::Net
             case 27:
                 event.value = LevelChanging{};
                 break;
+            case 28:
+            {
+                GoalEvent v;
+                v.scorer = id(r);
+                const auto frags = r.u32();
+                v.team = r.u8();
+                const auto score = r.u32();
+                if (frags > 2000000 || score > 2000000)
+                    return DecodePrivate::Malformed;
+                v.frags = int(frags) - 1000000;
+                v.scorer_frags = int(score) - 1000000;
+                ok = read_team_scores(r, v.team_frags);
+                event.value = v;
+                break;
+            }
+            case 29:
+            {
+                PingTimes v;
+                const auto count = r.u8();
+                if (count > max_players)
+                    return DecodePrivate::Malformed;
+                for (unsigned i = 0; i < count && r.good(); ++i)
+                {
+                    PlayerPing p;
+                    p.player = r.u64();
+                    p.ms = r.u16();
+                    v.pings.push_back(p);
+                }
+                event.value = std::move(v);
+                break;
+            }
             default:
                 return DecodePrivate::Malformed;
         }

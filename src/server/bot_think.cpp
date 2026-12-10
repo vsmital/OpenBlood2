@@ -121,8 +121,60 @@ namespace OpenBlood2
         return flag && flag->attached ? flag->parent : ObjectId{};
     }
 
+    BotObjective ServerSession::choose_bot_ball(Bot& bot, DVector& at)
+    {
+        // Soccer: the goals are static map structure; the ball is what the replica
+        // and the bot's own sight show. Get behind the ball on the line from the
+        // goal the team attacks (the other team's TeamID), then run through it: a
+        // touching player's velocity carries the ball (SoccerBall::OnTouchNotify).
+        auto& mind = bot.mind;
+        if (!mind.stats || mind.stats->health < .35f * std::max(1.f, mind.stats->max_health))
+            return BotObjective::None; // Health first (the item goals).
+        const auto self = bot.movement.setup().owner.object;
+        const auto& body = bot.movement.movement().body;
+        DBYTE team = 0;
+        for (const auto& player : mind.roster)
+            if (player.object == self)
+                team = player.team;
+        if ((team != 1 && team != 2) || !soccer_goals_[2 - team])
+            return BotObjective::None;
+        const auto* ball = bot_world_.get(mind.ball);
+        if (!ball || !(ball->flags & FLAG_VISIBLE))
+        {
+            mind.ball = {};
+            for (const auto& object : bot_world_.frame().objects)
+                if ((object.flags & FLAG_VISIBLE) && !object.attached &&
+                    (contains(object.filename, "headball") || contains(object.filename, "soccerball")))
+                    mind.ball = object.id;
+        }
+        DVector point;
+        if (mind.ball && bot_sees(bot, mind.ball, point))
+        {
+            mind.ball_seen = point;
+            mind.ball_seen_tick = ticks_;
+        }
+        if (!mind.ball_seen_tick || ticks_ > mind.ball_seen_tick + 600)
+            return BotObjective::None; // Not seen for ten seconds: roam and fight.
+        const auto goal = *soccer_goals_[2 - team];
+        DVector away{mind.ball_seen.x - goal.x, 0, mind.ball_seen.z - goal.z};
+        const float length = std::hypot(away.x, away.z);
+        if (length < 1)
+            return BotObjective::None;
+        away = {away.x / length, 0, away.z / length};
+        // Behind the ball when the bot is on its far side from the goal, within a
+        // ball's width of the line: run through it toward the goal.
+        const DVector offset{body.position.x - mind.ball_seen.x, 0, body.position.z - mind.ball_seen.z};
+        const float along = offset.x * away.x + offset.z * away.z;
+        const float across = std::abs(offset.x * away.z - offset.z * away.x);
+        const float push = along > 8 && across < 32 ? -64.f : 56.f;
+        at = {mind.ball_seen.x + away.x * push, mind.ball_seen.y, mind.ball_seen.z + away.z * push};
+        return BotObjective::Grab;
+    }
+
     BotObjective ServerSession::choose_bot_objective(Bot& bot, DVector& at, DBYTE& base)
     {
+        if (mode_ == GAMETYPE_SOCCER)
+            return choose_bot_ball(bot, at);
         // What a client knows: the stands (static), each flag's status (on its
         // stand, carried, dropped: object membership and attachment, which every
         // client's replica holds) and where a flag away from its stand is only
@@ -277,7 +329,7 @@ namespace OpenBlood2
         // (with room for spread) stops the shot, as does one inside a splash
         // weapon's original damage radius around the target when team damage is on.
         // Teammates come from the roster; their positions from the bot replica.
-        if (mode_ != GAMETYPE_TEAMPLAY && mode_ != GAMETYPE_CTF)
+        if (!team_game_type(mode_))
             return false;
         const auto self = bot.movement.setup().owner.object;
         DBYTE team = 0;
@@ -308,7 +360,7 @@ namespace OpenBlood2
         const auto skill = bot_skill(rules_.bot_skill, bot_skills_);
         const auto& body = bot.movement.movement().body;
         const auto self = bot.movement.setup().owner.object;
-        const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
+        const bool teams = team_game_type(mode_);
         DBYTE team = 0;
         for (const auto& player : mind.roster)
             if (player.object == self)
@@ -381,7 +433,7 @@ namespace OpenBlood2
         auto ear = bot.movement.movement().body.position;
         ear.y += setup.eye_level;
         const auto self = setup.owner.object;
-        const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
+        const bool teams = team_game_type(mode_);
         DBYTE team = 0;
         for (const auto& player : mind.roster)
             if (player.object == self)
@@ -712,7 +764,7 @@ namespace OpenBlood2
                 {
                     mind.approach_until = 0;
                     if (objective != BotObjective::Guard)
-                        ++bot_flag_goals;
+                        ++(mode_ == GAMETYPE_SOCCER ? bot_ball_goals : bot_flag_goals);
                 }
                 mind.objective = objective;
                 mind.objective_at = objective_at;
@@ -1098,7 +1150,7 @@ namespace OpenBlood2
         // Remote charges are detonated (B) when the enemy last seen is within
         // 230 units of one, the bot is out of the 250-unit blast and, in team
         // games, no teammate is in it.
-        const bool teams = mode_ == GAMETYPE_TEAMPLAY || mode_ == GAMETYPE_CTF;
+        const bool teams = team_game_type(mode_);
         const auto self = bot.movement.setup().owner.object;
         DBYTE team = 0;
         for (const auto& player : mind.roster)

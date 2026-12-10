@@ -705,6 +705,8 @@ if(BLOOD2_TEST_DATA_DIR)
     set_tests_properties(network.nightmares_join PROPERTIES LABELS "headless;network;nightmares;private-data" TIMEOUT 600)
     add_test(NAME network.nightmares_bots COMMAND network_custom_map_tests bots "${BLOOD2_TEST_DATA_DIR}")
     set_tests_properties(network.nightmares_bots PROPERTIES LABELS "headless;network;bots;nightmares;private-data" TIMEOUT 1500)
+    add_test(NAME network.nightmares_soccer COMMAND network_custom_map_tests soccer "${BLOOD2_TEST_DATA_DIR}")
+    set_tests_properties(network.nightmares_soccer PROPERTIES LABELS "headless;network;nightmares;private-data" TIMEOUT 600)
     add_test(NAME network.mod_maps COMMAND network_custom_map_tests mods "${BLOOD2_TEST_DATA_DIR}"
              "${CMAKE_CURRENT_BINARY_DIR}/mod-maps")
     set_tests_properties(network.mod_maps PROPERTIES LABELS "headless;network;bots;private-data" TIMEOUT 600)

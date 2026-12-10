@@ -92,9 +92,16 @@ namespace OpenBlood2
                           return std::none_of(state.players.begin(), state.players.end(),
                                               [&](const auto& p) { return p.player == old.player; });
                       });
-        for (const auto& p : state.players)
+        auto players = state.players;
+        for (auto& p : players)
+        {
+            // Pings arrive separately (PingTimes): keep the last one known.
+            const auto old = std::find_if(roster_.begin(), roster_.end(),
+                                          [&](const auto& prior) { return prior.player == p.player; });
+            p.ping = old == roster_.end() ? 0 : old->ping;
             score(scores_, p);
-        roster_ = state.players;
+        }
+        roster_ = std::move(players);
         team_frags_ = state.team_frags;
         return true;
     }
@@ -133,6 +140,21 @@ namespace OpenBlood2
                     score(scores_, p);
                 }
         }
+        if (const auto* goal = std::get_if<Net::GoalEvent>(&event.value))
+        {
+            if (mode_ != GAMETYPE_SOCCER)
+            {
+                error = "Soccer goal outside a Soccer game";
+                return Reception::Refused;
+            }
+            team_frags_ = goal->team_frags; // Absolute authoritative scores, like a capture.
+            for (auto& p : roster_)
+                if (p.object == goal->scorer)
+                {
+                    p.frags = goal->scorer_frags;
+                    score(scores_, p);
+                }
+        }
         if (const auto* flag = std::get_if<Net::FlagEvent>(&event.value))
         {
             if (mode_ != GAMETYPE_CTF || (team() && flag->team != team()))
@@ -154,6 +176,17 @@ namespace OpenBlood2
                         score(scores_, p);
                     }
             }
+        }
+        if (const auto* pings = std::get_if<Net::PingTimes>(&event.value))
+        {
+            // CFragInfo::UpdatePlayerPing: a reported 0 shows as 1; players not
+            // (or no longer) in the roster are ignored.
+            for (const auto& ping : pings->pings)
+                for (auto* rows : {&roster_, &scores_})
+                    for (auto& p : *rows)
+                        if (p.player == ping.player)
+                            p.ping = ping.ms ? ping.ms : 1;
+            ++ping_updates;
         }
         if (std::holds_alternative<Net::LevelChanging>(event.value))
         {

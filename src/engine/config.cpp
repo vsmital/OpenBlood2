@@ -309,7 +309,8 @@ namespace OpenBlood2
                      arg == "--frag-limit" || arg == "--time-limit" || arg == "--map" || arg == "--mode" ||
                      arg == "--team" || arg == "--friendly-fire" || arg == "--negative-team-frags" ||
                      arg == "--only-flag-scores" || arg == "--use-team-size" || arg == "--flag-value" ||
-                     arg == "--bots" || arg == "--bot-skill")
+                     arg == "--bots" || arg == "--bot-skill" || arg == "--only-goal-scores" || arg == "--goal-value" ||
+                     arg == "--ball")
             {
                 if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
                 {
@@ -318,7 +319,8 @@ namespace OpenBlood2
                 }
                 if (arg == "--end" || arg == "--frag-limit" || arg == "--time-limit" || arg == "--map" ||
                     arg == "--friendly-fire" || arg == "--negative-team-frags" || arg == "--only-flag-scores" ||
-                    arg == "--use-team-size" || arg == "--flag-value" || arg == "--bots" || arg == "--bot-skill")
+                    arg == "--use-team-size" || arg == "--flag-value" || arg == "--bots" || arg == "--bot-skill" ||
+                    arg == "--only-goal-scores" || arg == "--goal-value" || arg == "--ball")
                 {
                     if (!parse_match_option(arg, args[i], options.network_rules))
                     {
@@ -329,12 +331,12 @@ namespace OpenBlood2
                 }
                 else if (arg == "--mode")
                 {
-                    if (args[i] != "bloodbath" && args[i] != "team" && args[i] != "ctf")
+                    if (args[i] != "bloodbath" && args[i] != "team" && args[i] != "ctf" && args[i] != "soccer")
                     {
-                        error = "--mode requires bloodbath, team or ctf for hosting";
+                        error = "--mode requires bloodbath, team, ctf or soccer for hosting";
                         return false;
                     }
-                    options.network_mode = args[i] == "team" ? 4 : args[i] == "ctf" ? 2 : 1;
+                    options.network_mode = args[i] == "team" ? 4 : args[i] == "ctf" ? 2 : args[i] == "soccer" ? 5 : 1;
                     explicit_match = true;
                 }
                 else if (arg == "--team")

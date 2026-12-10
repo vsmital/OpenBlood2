@@ -26,6 +26,9 @@ namespace OpenBlood2
         bool friendly_fire = true, negative_team_frags = true;
         bool only_flag_scores = false, use_team_size = false;
         std::uint32_t flag_value = 5;
+        // Add-on Soccer (NetStart soccer page): goal value, OnlyGoalScores, ball skin.
+        std::uint32_t goal_value = 5;
+        bool only_goal_scores = false, zombie_ball = false;
         // Server-hosted bots admitted at start and after every rotation. They
         // share the 16 player slots; at least one slot stays for a human.
         std::uint32_t bots = 0;
@@ -35,7 +38,7 @@ namespace OpenBlood2
         bool valid() const
         {
             return end >= MatchEnd::Frags && end <= MatchEnd::Never && frags <= frag_limit && minutes <= minute_limit &&
-                   flag_value <= frag_limit && following_maps.size() < 50 && bots <= bot_limit && bot_skill >= 1 &&
+                   flag_value <= frag_limit && goal_value <= frag_limit && following_maps.size() < 50 && bots <= bot_limit && bot_skill >= 1 &&
                    bot_skill <= 5;
         }
     };
@@ -53,7 +56,7 @@ namespace OpenBlood2
     inline bool parse_match_option(std::string_view option, std::string_view value, MultiplayerRules& rules)
     {
         if (option == "--friendly-fire" || option == "--negative-team-frags" || option == "--only-flag-scores" ||
-            option == "--use-team-size")
+            option == "--use-team-size" || option == "--only-goal-scores")
         {
             if (value != "on" && value != "off")
                 return false;
@@ -63,6 +66,8 @@ namespace OpenBlood2
                 rules.negative_team_frags = value == "on";
             else if (option == "--only-flag-scores")
                 rules.only_flag_scores = value == "on";
+            else if (option == "--only-goal-scores")
+                rules.only_goal_scores = value == "on";
             else
                 rules.use_team_size = value == "on";
             return true;
@@ -81,6 +86,13 @@ namespace OpenBlood2
                 return false;
             return true;
         }
+        if (option == "--ball")
+        {
+            if (value != "soccer" && value != "zombie")
+                return false;
+            rules.zombie_ball = value == "zombie";
+            return true;
+        }
         if (option == "--map")
         {
             if (rules.following_maps.size() >= 49 || value.empty() || value.size() > 100)
@@ -96,6 +108,8 @@ namespace OpenBlood2
             rules.frags = number;
         else if (option == "--flag-value" && number <= MultiplayerRules::frag_limit)
             rules.flag_value = number;
+        else if (option == "--goal-value" && number <= MultiplayerRules::frag_limit)
+            rules.goal_value = number;
         else if (option == "--time-limit" && number <= MultiplayerRules::minute_limit)
             rules.minutes = number;
         else if (option == "--bots" && number <= MultiplayerRules::bot_limit)

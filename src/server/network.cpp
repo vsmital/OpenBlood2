@@ -582,6 +582,27 @@ namespace OpenBlood2
             }
             ++i;
         }
+        // Original UpdateClientPingTimes: every 7.5 s, each client's measured
+        // round trip (ENet's smoothed RTT) to everybody. A map change restarts
+        // the session clock, so a deadline beyond one period is reset.
+        const auto ticks = session_.ticks();
+        if (ticks >= ping_at_ || ping_at_ > ticks + 450)
+        {
+            if (ticks >= ping_at_)
+            {
+                std::vector<Net::PlayerPing> measured;
+                for (const auto& peer : peers_)
+                {
+                    Net::PeerStats stats;
+                    if (peer.phase == Phase::Joined && peer.player && transport_.stats(peer.peer, stats))
+                        measured.push_back({peer.player, std::uint16_t(std::min<std::uint32_t>(stats.round_trip_ms,
+                                                                                               65535))});
+                }
+                session_.publish_pings(measured);
+                ++ping_updates;
+            }
+            ping_at_ = ticks + 450;
+        }
         transport_.flush();
         error.clear(); // Rejected peers have local diagnostics; the listener remains usable.
         return true;

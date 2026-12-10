@@ -28,6 +28,10 @@ namespace OpenBlood2
         bool player_notice(std::string_view name, bool joined, const Resources&, std::string& out, DBYTE team = 0);
         bool flag_notice(CTFEventKind, std::string_view capturer, DBYTE team, bool local, const Resources&,
                          std::string& out);
+        // SMSG_SOCCERGOAL text (add-on IDS_SOCCER_GOAL_1..4, 7017-7020): the scorer reads "You scored"
+        // or the wrong-goal line, others "<scorer> scored a goal for <the other team than the goal's>".
+        bool goal_notice(std::string_view scorer, DBYTE goal_team, int frags, bool local, const Resources&,
+                         std::string& out);
         std::string team_name(DBYTE team, const Resources&);
         std::string level_change_notice(const Resources&);
         std::string error;

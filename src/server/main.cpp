@@ -35,14 +35,15 @@ int main(int argc, char** argv)
         const std::string_view arg = argv[i];
         if (arg == "--help")
         {
-            std::cout << "OpenBlood2 dedicated server (M9: Bloodbath, Team and CTF enabled)\n"
+            std::cout << "OpenBlood2 dedicated server (Bloodbath, Team, CTF; Soccer with --nightmares)\n"
                       << "  --data-dir PATH  External retail installation (or BLOOD2_DATA_DIR)\n"
                       << "  --nightmares     Mount the Nightmares add-on (BLOOD2NM.REZ); clients need it too\n"
                       << "  --world NAME     multi/bb_* or multi/ctf_* map; with --nightmares also\n"
-                      << "                   worlds_ao/multi_ao/bb_* (techno, sewers, dungeon, grayskull)\n"
+                      << "                   worlds_ao/multi_ao/bb_* (techno, sewers, dungeon, grayskull) and\n"
+                      << "                   worlds_ao/multi_ao/soc_kickthehead1/2 for --mode soccer\n"
                       << "  --rez PATH       Mount a data-only mod archive (absolute path, in order, up to 24);\n"
                       << "                   its worlds/multi/ maps become playable, clients need the same mods\n"
-                      << "  --mode MODE      bloodbath, team or ctf\n"
+                      << "  --mode MODE      bloodbath, team, ctf or soccer (Nightmares)\n"
                       << "  --end RULE       frags (default), time, either, never\n"
                       << "  --frag-limit N   Default 25; zero is immediate (Bloodbath needs a player)\n"
                       << "  --time-limit N   Minutes (dedicated default 10); zero is immediate\n"
@@ -51,6 +52,10 @@ int main(int argc, char** argv)
                       << "  --only-flag-scores on|off    CTF enemy kills give no points (default off)\n"
                       << "  --use-team-size on|off       Multiply capture by opposing members (default off)\n"
                       << "  --flag-value N              Capture points, 0..1000000 (default 5)\n"
+                      << "  --only-goal-scores on|off    Soccer enemy kills give no points (default off)\n"
+                      << "  --goal-value N              Goal points, 0..1000000 (default 5); --use-team-size\n"
+                      << "                              multiplies it by the conceding team's size\n"
+                      << "  --ball soccer|zombie        Soccer ball skin (default soccer)\n"
                       << "  --map NAME       Append to rotation, up to 50 maps including --world\n"
                       << "  --bind ADDRESS   IPv4 bind address (default 0.0.0.0)\n"
                       << "  --port N         UDP port (default 27888; 0 selects an ephemeral port; not 27889)\n"
@@ -100,7 +105,8 @@ int main(int argc, char** argv)
             valid = number(value, limit);
         else if (arg == "--end" || arg == "--frag-limit" || arg == "--time-limit" || arg == "--map" ||
                  arg == "--friendly-fire" || arg == "--negative-team-frags" || arg == "--only-flag-scores" ||
-                 arg == "--use-team-size" || arg == "--flag-value" || arg == "--bots" || arg == "--bot-skill")
+                 arg == "--use-team-size" || arg == "--flag-value" || arg == "--bots" || arg == "--bot-skill" ||
+                 arg == "--only-goal-scores" || arg == "--goal-value" || arg == "--ball")
             valid = parse_match_option(arg, value, rules);
         else if (arg == "--mode")
         {
@@ -110,6 +116,8 @@ int main(int argc, char** argv)
                 mode = GAMETYPE_TEAMPLAY;
             else if (value == "ctf")
                 mode = GAMETYPE_CTF;
+            else if (value == "soccer")
+                mode = GAMETYPE_SOCCER; // Nightmares only: the server refuses it without the add-on.
             else
                 valid = false;
         }

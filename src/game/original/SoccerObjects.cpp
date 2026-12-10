@@ -49,6 +49,13 @@ namespace
         auto request = soccer_sound("sounds_multipatch/ctfflagcapture.wav", 2000);
         request.speaker = player.m_hObject;
         server.PlayCharacterSound(player.m_hObject, request, false, error);
+        // SMSG_SOCCERGOAL: StartMessage(NULL) reaches inactive/dead connected players too.
+        const SoccerGoalEvent goal{player.m_hObject, static_cast<int>(delta), static_cast<DBYTE>(goal_team)};
+        for (auto next : {server.GetNextObject, server.GetNextInactiveObject})
+            for (auto h = next(nullptr); h; h = next(h))
+                if (auto* p = dynamic_cast<CPlayerObj*>(server.HandleToObject(h)); p && p->GetClient())
+                    if (server.SendToClient(p->GetClient(), goal) != DE_OK && error.empty())
+                        error = "Soccer goal message delivery failed";
         return true;
     }
 }

@@ -262,6 +262,7 @@ namespace OpenBlood2
         std::uint64_t bot_ladder_links = 0, bot_ladder_climbs = 0, bot_ladder_failures = 0;
         // CTF (B6): flag goals taken (grab, capture, return) and guard walks planned.
         std::uint64_t bot_flag_goals = 0, bot_guard_walks = 0;
+        std::uint64_t bot_ball_goals = 0; // Soccer: ball objectives started.
         // Team regrouping: routes planned to the team leader, and walks around it.
         std::uint64_t bot_regroups = 0, bot_escort_walks = 0;
         // Item use: medkit activations, thrown remote charges, laid proximity
@@ -432,6 +433,13 @@ namespace OpenBlood2
         DRESULT capture_event(HCLIENT, const PlayerEvent&);
         DRESULT queue_private(Player&, ObjectId, const Net::PrivateValue&);
         void publish_roster(std::uint64_t excluded = 0);
+
+      public:
+        // Original UpdateClientPingTimes: every player's ping to every player.
+        // `measured` holds the endpoint's round trips; other players (bots) get 0.
+        void publish_pings(const std::vector<Net::PlayerPing>& measured);
+
+      private:
         bool refresh_camera(Player&, Net::CameraState&, std::string& error);
         bool refresh_movement(Player&, std::string& error);
         bool collect_impulses(Player&, std::string& error);
@@ -466,6 +474,9 @@ namespace OpenBlood2
         std::array<BotFlagBase, 2> bot_bases_; // CTF stands per team (index team - 1) of this graph.
         bool bot_bases_ready_ = false;
         std::uint64_t bot_bases_retry_ = 0; // Earliest tick of the next stand search.
+        // Soccer: each team's goal center (index TeamID - 1), static map knowledge read at map load.
+        std::array<std::optional<DVector>, 2> soccer_goals_;
+        BotObjective choose_bot_ball(Bot&, DVector& at);
         std::vector<std::unique_ptr<Bot>> bots_;
         std::size_t bot_target_ = 0;
         unsigned bot_capacity_ = 16;

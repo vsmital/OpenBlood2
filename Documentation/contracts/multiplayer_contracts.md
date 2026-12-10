@@ -1407,7 +1407,8 @@ frag_font_1.pcx/.fnt. Preserve native pixel dimensions, centered table, original
 row cap/centering, 145-pixel name clipping, score center 20 pixels from the right,
 magenta transparency and the height-below-350 compact mode (no bar/portraits,
 18 fewer pixels between rows). Retain DrawClip's harmless repeated short-prefix
-draw. Unknown ping remains `(-)` until measured ping transport is implemented.
+draw. Names show `(ping) name` once a ping is known and `(-) name` before
+([measured pings](#measured-pings-protocol-28-2026-12-10)).
 The existing HudFont adapter replaces unavailable CoolFont implementation:
 ASCII 33–126 glyphs, quarter-font-height spaces, unsupported bytes skipped.
 Full names remain in the roster/notices; Unicode glyph support and exact retail
@@ -1902,16 +1903,17 @@ starts with `bb` (Bloodbath, Team) or `ctf` (CTF), the original server's prefix-
 (`NetStart_IsOkToDisplayLevel`), so community names such as `bbtower` or
 `bb_hang'em high2` qualify; names are printable ASCII without separators or `:`, paths at
 most 100 bytes. The server rotation, the host
-page's map list and the join offer all use it; the soccer maps (`soc_*`, `GAMETYPE_SOCCER`)
-and the add-on campaign worlds are never offered.
+page's map list and the join offer all use it; the soccer maps (`soc_*`) are offered only for
+Soccer ([Soccer](#soccer-protocol-27-2026-12-10)) and the add-on campaign worlds never.
 
 The client's Hello reports the edition of its mounted data and the server refuses any
 other edition (`Reject::Edition`) before comparing content. The content fingerprint adds
 an edition tag only for Nightmares, so retail fingerprints are unchanged and a Nightmares
 set never matches a retail one even over the same archives. A retail server refuses an
 add-on map name. World preparation accepts network requests in the Nightmares edition;
-demo data and multiplayer restores stay refused. Soccer/Toe Tag and the add-on `_AO` server
-strings are later lots (N10). Bots need no per-map data and play every add-on map
+demo data and multiplayer restores stay refused. The add-on's Toe Tag (`NGT_TOETAG`, 6) is only
+a game-type name (`IDS_GAMETYPE_TOETAG`): no NetStart option starts it and no server code plays it,
+and its client keeps `SMSG_TRAPPED` in a variable it never reads, so neither is ported. Bots need no per-map data and play every add-on map
 (`network.nightmares_bots`); they keep the four Chosen characters.
 
 ### Add-on characters (protocol 26, 2026-12-10)
@@ -1939,6 +1941,54 @@ weapon events and `InitializeProfile` now accept only in the add-on build. Their
 and chain explosions (recipe types 32–36) travel with the other explosion recipes. Protocol
 26 widens every character field from 0–3 to 0–7. `network.nightmares_join` joins as the Male
 Cultist and selects both add-on weapons.
+
+### Soccer (protocol 27, 2026-12-10)
+
+`GAMETYPE_SOCCER` (`NGT_SOCCER`, 5) is the add-on's zombie-head soccer. It is a network game
+type and, as in `IsMultiplayerTeamBasedGame`, a team game: least-populated assignment, forced
+team skins, team spawns, friendly fire, negative team frags and team totals behave as in Team.
+Its maps start with `soc` (the original `SOC` prefix filter, `soc_kickthehead1`/`2` in
+`worlds_ao/multi_ao/`, community maps in either folder) and need the Nightmares edition, whose
+ball art the original `SoccerBall` uses: `multiplayer_map_path` refuses Soccer otherwise, so a
+retail server, host page or CLI cannot start it.
+
+The goal, ball and Spawner throw-in are the existing `SoccerObjects` port. The rules come from
+NetStart's soccer page: `--goal-value N` (default 5), `--only-goal-scores on|off` (kills of
+enemies give no frags, suicide and team-kill penalties stay, like OnlyFlagScores),
+`--use-team-size` (a goal multiplies by the conceding team's size, an own goal by the scorer's)
+and `--ball soccer|zombie` (`m_nSocBallSkin`, default the soccer ball). The ServerDE `soccer`
+rules are set before the first world loads, so the ball placed in the map already has its skin.
+
+A goal broadcasts the original `SMSG_SOCCERGOAL` as `SoccerGoalEvent` to every connected player
+(inactive and dead ones too), carried as `Net::GoalEvent` with the goal's frag change and team
+plus the scorer's absolute frags and both absolute team totals. A client refuses it outside a
+Soccer game. It plays a random cheer (`sounds_ao/events/cheer1-2.wav`) for a goal worth zero or
+more and a boo (`boo1-3.wav`) for a negative one, from its own cosmetic random sequence, and
+prints the add-on CRES strings: the scorer "You scored a goal!" (7019) or "You scored in the
+wrong goal!" (7020), everyone else "<scorer> scored a goal for <team>!" (7017) naming the team
+opposite the goal's (7018 needs a missing TeamMgr team and is never used). The host page offers
+Soccer in the Nightmares edition with Points per goal, Only goals score, Scale score by team size
+and Ball rows; LAN offers name it Soccer. Bots treat it as a team game (teammate fire checks,
+team targets) and play the ball ([bot contracts](bot_contracts.md#soccer-2026-12-10)).
+`network.nightmares_soccer` scores a goal and an own goal through the authored goals and checks
+both clients; `network.nightmares_bots` runs four bots on both soccer maps.
+
+## Measured pings (protocol 28, 2026-12-10)
+
+The original `CBloodServerShell::UpdateClientPingTimes` sends every client's ping to every
+client every 7.5 s (`CLIENT_PING_UPDATE_RATE`) and `CFragInfo` draws `(ping) name`, or
+`(-) name` while it is unknown. `ServerNetwork` does the same: every 450 session ticks it
+reads each joined peer's ENet round trip (smoothed RTT in milliseconds, capped at 65535) and
+`ServerSession::publish_pings` queues one `Net::PingTimes` private event (players in player
+order) to every player. In-process players (bots) are listed with 0. A map change restarts the
+session clock, so a deadline more than one period ahead is reset rather than waited for.
+
+`RosterPlayer::ping` is client-side only: rosters do not carry it and a new roster keeps each
+player's last ping. A received 0 becomes 1 (`UpdatePlayerPing`), so bots show `(1)`; unknown
+players in a PingTimes are ignored. Both the Bloodbath and team tables redraw when a ping
+changes. The event shares the private ordered queue (the original sent it unguaranteed with
+`MESSAGE_NAGGLE`); a full queue drops it like other cosmetic sends. Pings are display data and
+change no game rule. `network.nightmares_soccer` waits for both clients' measured pings.
 
 ## Custom maps from data mods (2026-12-09)
 

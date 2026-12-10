@@ -5,6 +5,7 @@
 #include "game/original/CommLink.h"
 #include "game/original/VoiceMgr.h"
 #include "net/player_events.h"
+#include <random>
 namespace OpenBlood2
 {
     class NetworkSpeech final : public VoiceServices
@@ -45,6 +46,8 @@ namespace OpenBlood2
         std::uint64_t joined_notices = 0, left_notices = 0, level_changes = 0;
         std::string level_sound_error, flag_sound_error;
         std::uint64_t flag_events = 0, flag_notices = 0, flag_sounds = 0;
+        std::string goal_sound_error;
+        std::uint64_t goal_events = 0, goal_notices = 0, goal_sounds = 0;
         float time() const override
         {
             return time_;
@@ -70,6 +73,7 @@ namespace OpenBlood2
         Net::Joined joined_;
         SoundId level_bell_ = 0;
         std::vector<SoundId> flag_voices_;
+        std::mt19937 crowd_random_{0x50cce7u}; // Cosmetic cheer/boo choice, never a game sequence.
         float last_need_flag_ = 0;
         void retire_flag_voices();
         bool announced_change_ = false;

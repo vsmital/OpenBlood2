@@ -20,9 +20,12 @@ namespace OpenBlood2
         addon = config.nightmares;
         if (!addon && character > 3)
             character = 0; // The add-on characters leave with the Nightmares edition.
+        if (!addon && mode > 2)
+            mode = 0; // So does Soccer.
         for (const auto& [path, entry] : resources.index())
             if (multiplayer_map_path(path, GAMETYPE_BLOODBATH, addon) ||
-                multiplayer_map_path(path, GAMETYPE_CTF, addon))
+                multiplayer_map_path(path, GAMETYPE_CTF, addon) ||
+                multiplayer_map_path(path, GAMETYPE_SOCCER, addon))
                 maps.push_back(path);
         std::sort(maps.begin(), maps.end());
         if (maps.empty())
@@ -34,7 +37,7 @@ namespace OpenBlood2
     }
     unsigned MultiplayerSetup::game_type() const
     {
-        return mode == 0 ? GAMETYPE_BLOODBATH : mode == 1 ? GAMETYPE_TEAMPLAY : GAMETYPE_CTF;
+        return mode == 0 ? GAMETYPE_BLOODBATH : mode == 1 ? GAMETYPE_TEAMPLAY : mode == 2 ? GAMETYPE_CTF : GAMETYPE_SOCCER;
     }
     std::vector<std::string> MultiplayerSetup::mode_maps() const
     {
@@ -71,11 +74,12 @@ namespace OpenBlood2
         if (host)
         {
             const auto choices = mode_maps();
-            if (mode < 0 || mode > 2 || map < 0 || std::size_t(map) >= choices.size() || port < 1 || port > 65535 ||
+            if (mode < 0 || mode > (addon ? 3 : 2) || map < 0 || std::size_t(map) >= choices.size() || port < 1 || port > 65535 ||
                 port == Net::discovery_port || end < 0 || end > 3 || frags < 0 ||
                 frags > int(MultiplayerRules::frag_limit) || minutes < 0 ||
                 minutes > int(MultiplayerRules::minute_limit) ||
-                flag_value < 0 || flag_value > 1000000 || rotation.size() > 49 || bots < 0 ||
+                flag_value < 0 || flag_value > 1000000 || goal_value < 0 || goal_value > 1000000 ||
+                rotation.size() > 49 || bots < 0 ||
                 bots > int(MultiplayerRules::bot_limit) || bot_skill < 1 || bot_skill > 5 ||
                 std::any_of(rotation.begin(), rotation.end(), [&](const auto& p)
                             { return std::find(choices.begin(), choices.end(), p) == choices.end(); }))
@@ -87,6 +91,9 @@ namespace OpenBlood2
             next.network_rules = {MatchEnd(end + 1), std::uint32_t(frags), std::uint32_t(minutes),
                                   rotation,          friendly_fire,        negative_team_frags,
                                   only_flag_scores,  use_team_size,        std::uint32_t(flag_value)};
+            next.network_rules.goal_value = std::uint32_t(goal_value);
+            next.network_rules.only_goal_scores = only_goal_scores;
+            next.network_rules.zombie_ball = zombie_ball;
             next.network_rules.bots = std::uint32_t(bots);
             next.network_rules.bot_skill = std::uint32_t(bot_skill);
         }

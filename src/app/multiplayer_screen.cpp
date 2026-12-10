@@ -23,7 +23,12 @@ namespace OpenBlood2
             port{"network.udp_port", "UDP port"}, score{"network.score_limit", "Score limit"},
             minutes{"network.time_limit", "Time limit (minutes)"},
             flags{"network.points_per_capture", "Points per capture"};
-        constexpr Label modes[]{{"network.bloodbath", "Bloodbath"}, {"network.team", "Team"}, {"network.ctf", "CTF"}};
+        constexpr Label modes[]{{"network.bloodbath", "Bloodbath"},
+                                {"network.team", "Team"},
+                                {"network.ctf", "CTF"},
+                                {"network.soccer", "Soccer"}};
+        constexpr Label goals{"network.goal_value", "Points per goal"};
+        constexpr Label balls[]{{"network.soccer_ball", "Soccer ball"}, {"network.zombie_head", "Zombie head"}};
         constexpr Label teams[]{{"network.automatic", "Automatic"}, {"network.blue", "Blue"}, {"network.red", "Red"}};
         constexpr Label endings[]{{"network.frags_score", "Frags / score"},
                                   {"network.time", "Time"},
@@ -319,6 +324,13 @@ namespace OpenBlood2
                            setup_.only_flag_scores);
                     toggle(TeamSize, {"network.scale_team_size", "Scale score by team size"}, setup_.use_team_size);
                 }
+                if (setup_.mode == 3)
+                {
+                    value(GoalValue, goals, std::to_string(setup_.goal_value));
+                    toggle(OnlyGoals, {"network.only_goal_scores", "Only goals score"}, setup_.only_goal_scores);
+                    toggle(TeamSize, {"network.scale_team_size", "Scale score by team size"}, setup_.use_team_size);
+                    choice(Ball, {"network.ball", "Ball"}, balls[setup_.zombie_ball]);
+                }
                 value(Bots, bots, std::to_string(setup_.bots));
                 if (setup_.bots)
                     choice(BotSkill, {"network.bot_skill", "Bot skill"}, skills[setup_.bot_skill - 1]);
@@ -352,7 +364,7 @@ namespace OpenBlood2
                         s.offer.name + "  [" + std::to_string(s.offer.players) + "/" +
                             std::to_string(s.offer.capacity) + "]  " + s.address.host + ":" +
                             std::to_string(s.address.port));
-                    const auto& mode = modes[s.offer.mode == 1 ? 0 : s.offer.mode == 2 ? 2 : 1];
+                    const auto& mode = modes[s.offer.mode == 1 ? 0 : s.offer.mode == 2 ? 2 : s.offer.mode == 5 ? 3 : 1];
                     std::string details = std::string(label(mode.key, mode.english)) + " / " + map_label(s.offer.world);
                     if (!compatible)
                         details += " / " + std::string(label("network.incompatible", "Incompatible game version"));
@@ -397,6 +409,8 @@ namespace OpenBlood2
                 return &setup_.bots;
             case FlagValue:
                 return &setup_.flag_value;
+            case GoalValue:
+                return &setup_.goal_value;
             default:
                 return nullptr;
         }
@@ -462,7 +476,7 @@ namespace OpenBlood2
                 cycle(setup_.team, 3);
                 break;
             case Mode:
-                cycle(setup_.mode, 3);
+                cycle(setup_.mode, setup_.addon ? 4 : 3);
                 setup_.map = 0;
                 setup_.rotation.clear();
                 break;
@@ -483,6 +497,12 @@ namespace OpenBlood2
                 break;
             case TeamSize:
                 setup_.use_team_size = !setup_.use_team_size;
+                break;
+            case OnlyGoals:
+                setup_.only_goal_scores = !setup_.only_goal_scores;
+                break;
+            case Ball:
+                setup_.zombie_ball = !setup_.zombie_ball;
                 break;
             case BotSkill:
                 setup_.bot_skill = (setup_.bot_skill - 1 + 5 + direction) % 5 + 1;

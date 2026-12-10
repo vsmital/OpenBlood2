@@ -131,11 +131,14 @@ retail ones: `worlds_ao/multi_ao/bb_techno`, `bb_sewers`, `bb_dungeon` and
 `bb_grayskull`. The add-on's four multiplayer characters join the character list:
 Male Cultist, Female Cultist, Soul Drudge and Prophet, each with the add-on's weapons
 and attributes from its file in the `Players` folder (the cultists carry the Combat
-Shotgun and Flayer). Everyone must play the same edition; a server refuses players of
+Shotgun and Flayer). The **Soccer** mode plays the add-on's zombie-head soccer on
+`soc_kickthehead1` and `soc_kickthehead2`: two teams, run into the ball to kick it into
+the other team's goal. Everyone must play the same edition; a server refuses players of
 the other one.
 
 ```sh
 blood2-server --data-dir "/path/to/Blood II" --nightmares --world worlds_ao/multi_ao/bb_techno --bots 6
+blood2-server --data-dir "/path/to/Blood II" --nightmares --mode soccer --world worlds_ao/multi_ao/soc_kickthehead1
 ```
 
 **Custom maps.** A map pack is a REZ archive holding its maps in `Worlds\Multi`;

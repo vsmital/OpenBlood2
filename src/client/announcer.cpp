@@ -212,6 +212,47 @@ namespace OpenBlood2
             out = std::move(pattern);
         return true;
     }
+    bool ClientAnnouncer::goal_notice(std::string_view scorer, DBYTE goal_team, int frags, bool local,
+                                      const Resources& resources, std::string& out)
+    {
+        if (goal_team < 1 || goal_team > 2 || (!local && (scorer.empty() || scorer.size() > 100 ||
+                                                          scorer.find('\0') != scorer.npos)))
+            return false;
+        // The original always finds the TeamMgr team in a Soccer game, so IDS_SOCCER_GOAL_2 is unused.
+        const unsigned resource = local ? (frags >= 0 ? 7019 : 7020) : 7017;
+        const DBYTE credited = goal_team == 1 ? 2 : 1;
+        if (lookup_ && !local)
+        {
+            const auto name = team_name(credited, resources);
+            const std::array<std::string_view, 2> names{scorer, name};
+            if (translated(resource, names, out))
+                return true;
+        }
+        else if (local && translated(resource, {}, out))
+            return true;
+        load(resources);
+        const auto found = strings_.strings.find(resource);
+        std::string pattern;
+        if (found == strings_.strings.end() || found->second.empty() || found->second.size() >= 500 ||
+            !format_names(found->second, {}, pattern))
+        {
+            error = "Missing or invalid soccer goal string " + std::to_string(resource);
+            return false;
+        }
+        if (local)
+        {
+            out = std::move(pattern);
+            return true;
+        }
+        const auto team_text = original_team_name(credited, resources);
+        const std::array<std::string_view, 2> names{scorer, team_text};
+        if (!format_names(pattern, names, out))
+        {
+            error = "Invalid soccer goal notice format";
+            return false;
+        }
+        return true;
+    }
     bool ClientAnnouncer::player_notice(std::string_view name, bool joined, const Resources& resources,
                                         std::string& out, DBYTE team)
     {

@@ -77,6 +77,10 @@ namespace OpenBlood2
         std::uint64_t objective_hold = 0;
         std::array<DVector, 2> flag_seen{};
         std::array<std::uint64_t, 2> flag_seen_tick{};
+        // Soccer: the ball followed and where the bot last saw it.
+        ObjectId ball;
+        DVector ball_seen{};
+        std::uint64_t ball_seen_tick = 0;
         // Team regrouping: following the leader, and until when regrouping is off
         // after a leader no route reached.
         bool regrouping = false;

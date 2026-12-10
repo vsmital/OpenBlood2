@@ -162,8 +162,9 @@ void CPlayerObj::UpdateFragStatus()
         {
             if (killer->GetTeamID() == GetTeamID())
                 delta = s->friendly_fire && s->negative_team_frags ? -1 : 0;
-            else if (s->net_game_type == GAMETYPE_CTF && g_ctf.only_flag_scores)
-                delta = 0; // Source OnlyFlagScores does not suppress suicide/team-kill penalties.
+            else if ((s->net_game_type == GAMETYPE_CTF && g_ctf.only_flag_scores) ||
+                     (s->net_game_type == GAMETYPE_SOCCER && s->soccer.only_goal_scores))
+                delta = 0; // Source OnlyFlag/GoalScores do not suppress suicide/team-kill penalties.
         }
         if (killer->m_Frags + delta < -1000000 || killer->m_Frags + delta > 1000000)
         {

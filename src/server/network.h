@@ -27,7 +27,7 @@ namespace OpenBlood2
         }
         std::uint64_t admitted = 0, departed = 0, rejected = 0, timed_out = 0;
         std::uint64_t membership_updates = 0;
-        std::uint64_t state_updates = 0, state_drops = 0, state_bytes = 0;
+        std::uint64_t state_updates = 0, state_drops = 0, state_bytes = 0, ping_updates = 0;
         std::string last_rejection;
         std::string discovery_error, server_name = "Blood II";
         bool lan_discovery = true; // --no-lan: answer no LAN discovery queries.
@@ -61,6 +61,7 @@ namespace OpenBlood2
         unsigned capacity_ = 0;
         bool clock_started_ = false;
         Clock::time_point last_time_;
+        std::uint64_t ping_at_ = 0; // Session tick of the next PingTimes (CLIENT_PING_UPDATE_RATE).
         bool remove(std::size_t index, std::uint32_t reason, bool disconnect, std::string& error);
         bool receive(std::size_t index, const Net::Event&, Clock::time_point, std::string& error);
         bool send(Net::PeerId, const Net::AdmissionMessage&, std::string& error);

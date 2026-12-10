@@ -32,6 +32,27 @@ namespace OpenBlood2::Net
         int capturer_frags = 0;
         std::array<int, 2> team_frags{}; // Capture publications carry absolute combined match scores.
     };
+    // SMSG_SOCCERGOAL with the absolute scores the scoreboard needs.
+    struct GoalEvent
+    {
+        ObjectId scorer;
+        int frags = 0; // The goal's frag change: negative for an own goal with NegTeamFrags.
+        DBYTE team = 0; // The goal's team (TEAM_1/TEAM_2), not the scorer's.
+        int scorer_frags = 0;
+        std::array<int, 2> team_frags{};
+    };
+    // Original SMSG_PINGTIMES: every client's ping in milliseconds, every 7.5 s
+    // (CLIENT_PING_UPDATE_RATE). In-process clients (bots) are listed with 0.
+    struct PlayerPing
+    {
+        std::uint64_t player = 0;
+        std::uint16_t ms = 0;
+        bool operator==(const PlayerPing&) const = default;
+    };
+    struct PingTimes
+    {
+        std::vector<PlayerPing> pings;
+    };
     struct FragEvent
     {
         ObjectId victim, killer;
@@ -47,6 +68,9 @@ namespace OpenBlood2::Net
         DBYTE character = 0;
         int frags = 0;
         DBYTE team = 0;
+        // Client-side only (not in the roster message): the last PingTimes value,
+        // 0 while unknown, 1 for a reported 0 (CFragInfo::UpdatePlayerPing).
+        int ping = 0;
         bool operator==(const RosterPlayer&) const = default;
     };
     struct PlayerRoster
@@ -85,7 +109,8 @@ namespace OpenBlood2::Net
         std::variant<BloodbathStart, PlayerRotation, PlayerStats, MissionObjectives, WorldExit, BossHealth,
                      Conversation, InventoryAction, ScreenFade, VoiceEvent, VoiceStop, PlayerDead, MusicCommand,
                      ZoomView, EyeEvent, AttachEvent, OrbEvent, FlagEvent, InventoryItems, PlayerText, CameraState,
-                     WeaponLoadout, WonkyVision, FinishHimVoice, FragEvent, PlayerRoster, LevelChanging>;
+                     WeaponLoadout, WonkyVision, FinishHimVoice, FragEvent, PlayerRoster, LevelChanging,
+                     GoalEvent, PingTimes>;
     struct PrivateEvent
     {
         Joined owner;

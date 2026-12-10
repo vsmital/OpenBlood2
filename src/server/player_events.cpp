@@ -25,6 +25,21 @@ namespace OpenBlood2
                 // incomplete roster. Its departure must still release gameplay.
                 p.roster_failed = true;
     }
+    void ServerSession::publish_pings(const std::vector<Net::PlayerPing>& measured)
+    {
+        Net::PingTimes pings;
+        for (const auto& p : players_)
+        {
+            const auto found = std::find_if(measured.begin(), measured.end(),
+                                            [&](const auto& m) { return m.player == p.id; });
+            pings.pings.push_back({p.id, found == measured.end() ? std::uint16_t(0) : found->ms});
+        }
+        std::sort(pings.pings.begin(), pings.pings.end(),
+                  [](const auto& a, const auto& b) { return a.player < b.player; });
+        for (auto& p : players_)
+            if (!p.roster_failed)
+                queue_private(p, p.object, pings); // Unreliable in the original (MESSAGE_NAGGLE only).
+    }
     DRESULT ServerSession::capture_event(HCLIENT client, const PlayerEvent& value)
     {
         auto found = std::find_if(players_.begin(), players_.end(), [&](const auto& p) { return p.client == client; });
@@ -40,7 +55,8 @@ namespace OpenBlood2
             ++subsumed_events;
             return DE_OK;
         }
-        if (std::holds_alternative<CTFEvent>(value) && mode_ != GAMETYPE_CTF)
+        if ((std::holds_alternative<CTFEvent>(value) && mode_ != GAMETYPE_CTF) ||
+            (std::holds_alternative<SoccerGoalEvent>(value) && mode_ != GAMETYPE_SOCCER))
             return DE_INVALIDPARAMS;
         const auto identity = [&](HOBJECT handle)
         {
@@ -61,6 +77,14 @@ namespace OpenBlood2
                 else if constexpr (std::is_same_v<T, PlayerFragged>)
                     next = Net::FragEvent{identity(v.victim), identity(v.killer), v.killer_frags, v.index,
                                           game_.server.team_frags};
+                else if constexpr (std::is_same_v<T, SoccerGoalEvent>)
+                {
+                    const auto* record = game_.objects.get(v.scorer);
+                    const auto* player = record ? dynamic_cast<const CPlayerObj*>(record->game.get()) : nullptr;
+                    // An invalid scorer fails the typed publication boundary.
+                    next = Net::GoalEvent{player ? record->id : ObjectId{}, v.frags, v.team,
+                                          player ? player->m_Frags : 0, game_.server.team_frags};
+                }
                 else if constexpr (std::is_same_v<T, CTFEvent>)
                 {
                     Net::FlagEvent flag{v.kind, v.team, v.points, identity(v.capturer)};

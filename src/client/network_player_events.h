@@ -62,6 +62,8 @@ namespace OpenBlood2
             return self ? self->team : 0;
         }
 
+        std::uint64_t ping_updates = 0; // PingTimes received.
+
       private:
         DBYTE mode_ = 1, flag_icon_ = 0;
         std::array<int, 2> team_frags_{};

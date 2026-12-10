@@ -4,6 +4,8 @@
 #include "game/game_settings.h"
 #include "game/original/AI_Mgr.h"
 #include "game/original/FlagObjects.h"
+#include "game/original/SoccerObjects.h"
+#include "engine/world_model.h"
 #include "game/world_validation.h"
 #include "net/transport.h"
 #include "server/bots.h"
@@ -96,6 +98,8 @@ namespace OpenBlood2
         rules_ = rules;
         game_.server.friendly_fire = rules.friendly_fire;
         game_.server.negative_team_frags = rules.negative_team_frags;
+        // Read by SoccerBall's precreate (ball skin) and goals during every world load.
+        game_.server.soccer = {int(rules.goal_value), rules.use_team_size, rules.zombie_ball, rules.only_goal_scores};
         if (!load_map(0, error))
             return false;
         started_ = true;
@@ -135,6 +139,13 @@ namespace OpenBlood2
         g_ctf.only_flag_scores = rules_.only_flag_scores;
         g_ctf.use_team_size = rules_.use_team_size;
         g_ctf.flag_value = int(rules_.flag_value); // World load resets original globals; reapply on every map.
+        soccer_goals_ = {};
+        if (mode_ == GAMETYPE_SOCCER)
+            for (const auto id : game_.objects.snapshot())
+                if (const auto* r = game_.objects.get(id))
+                    if (const auto* goal = dynamic_cast<const SoccerGoal*>(r->game.get());
+                        goal && goal->team >= 1 && goal->team <= 2 && !soccer_goals_[goal->team - 1])
+                        soccer_goals_[goal->team - 1] = object_bounds_center(*r);
         WorldValidation report;
         if (!check_world_initialization(game_, report, error))
         {

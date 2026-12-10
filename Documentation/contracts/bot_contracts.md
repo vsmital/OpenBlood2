@@ -618,6 +618,28 @@ Preserve:
   CPlayerObj rules (no bot-only rule);
 - unchanged Bloodbath and Team behaviour.
 
+## Soccer (2026-12-10)
+
+In the add-on's Soccer (`GAMETYPE_SOCCER`, a team game) the brain's objective step
+(`choose_bot_ball`) gives every bot a ball goal; the team rules (fire checks, team
+targets) are the Team ones.
+
+- **What a bot knows.** Each team's goal center (`SoccerGoal` bounds, by TeamID) is
+  static map structure read once per map load, like the CTF stands. The ball is the
+  replica object whose model is `headball` or `soccerball`; where it is comes only from
+  the bot's own sight (`bot_sees`), remembered ten seconds.
+- **Goal.** A team attacks the goal with the other TeamID (the original
+  `CPlayerObj::SoccerGoal` rule). A bot on the far side of the ball from that goal,
+  within 32 units of the line through both, runs to 64 units past the ball toward the
+  goal; otherwise it runs to 56 units behind the ball on that line. Running into the
+  ball kicks it through the original `SoccerBall::OnTouchNotify` (the player's velocity
+  plus a random lift); there is no bot-only kick. Under 35 % health, or with the ball
+  unseen for ten seconds, the item and roaming goals run instead.
+- **Following** is the CTF Grab one (route, then the direct approach; the route keeps
+  while fighting). `bot_ball_goals` counts started ball goals.
+- **Test.** `network.nightmares_bots` runs four bots for 120 s on both soccer maps and
+  needs ball goals, no bot, movement or control failure, and prints the team scores.
+
 ## B7 alternate fire
 
 Bots fire the original alternates of eight weapons (`bot_alternate`,

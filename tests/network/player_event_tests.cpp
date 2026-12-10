@@ -65,7 +65,9 @@ namespace
             FinishHimVoice{65535, 3, 0},
             FragEvent{{2, 3}, {4, 5}, -7, 65535},
             PlayerRoster{{{8, {9, 10}, "Caleb %s", 0, -7}, {15, {12, 13}, "Ophelia", 2, 10}}},
-            LevelChanging{}};
+            LevelChanging{},
+            GoalEvent{{2, 3}, -5, 1, -5, {0, -5}},
+            PingTimes{{{1, 0}, {4, 65535}}}};
         CHECK(values.size() == std::variant_size_v<PrivateValue>);
         std::mt19937 random(0xB2E7);
         for (std::size_t index = 0; index < values.size(); ++index)
@@ -147,6 +149,19 @@ namespace
         CHECK(inbox.begin(owner));
         CHECK(inbox.receive(event, error) == NetworkPlayerEvents::Reception::Applied);
         CHECK(inbox.roster() == state.players && inbox.player({1, 1})->name == "Ophelia %s");
+        // PingTimes: 0 shows as 1 (CFragInfo::UpdatePlayerPing), unknown players
+        // are ignored, and a later roster keeps the pings.
+        ++event.sequence;
+        event.value = PingTimes{{{1, 0}, {2, 37}, {9, 5}}};
+        CHECK(inbox.receive(event, error) == NetworkPlayerEvents::Reception::Applied &&
+              inbox.player(owner.object)->ping == 1 && inbox.player({1, 1})->ping == 37 &&
+              inbox.scores().size() == 2 && inbox.ping_updates == 1);
+        ++event.sequence;
+        event.value = state;
+        CHECK(inbox.receive(event, error) == NetworkPlayerEvents::Reception::Applied &&
+              inbox.player({1, 1})->ping == 37);
+        CHECK(!valid_private({owner, 1, 0, PingTimes{{{2, 1}, {2, 1}}}}));
+        CHECK(!valid_private({owner, 1, 0, PingTimes{{{0, 1}}}}));
         ++event.sequence;
         event.value = FragEvent{{0, 1}, {1, 1}, 0, 0};
         CHECK(inbox.receive(event, error) == NetworkPlayerEvents::Reception::Applied &&

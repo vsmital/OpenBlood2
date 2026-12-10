@@ -189,6 +189,9 @@ namespace OpenBlood2
                     return value.team <= 2 &&
                            static_cast<DBYTE>(value.kind) <= static_cast<DBYTE>(CTFEventKind::Captured) &&
                            value.points >= 0 && value.points <= 1000000;
+                else if constexpr (std::is_same_v<T, SoccerGoalEvent>)
+                    return value.scorer && value.team >= 1 && value.team <= 2 && value.frags >= -1000000 &&
+                           value.frags <= 1000000;
                 else if constexpr (std::is_same_v<T, BossHealth>)
                     return std::isfinite(value.fraction);
                 else if constexpr (std::is_same_v<T, WorldExit>)

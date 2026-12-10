@@ -4,6 +4,14 @@
 #include <algorithm>
 namespace OpenBlood2
 {
+    namespace
+    {
+        // CFragInfo::GetDisplayPingAndName: "(-) name" until a ping is known.
+        std::string ping_name(const Net::RosterPlayer& p)
+        {
+            return (p.ping > 0 ? "(" + std::to_string(p.ping) + ") " : std::string("(-) ")) + p.name;
+        }
+    } // namespace
     bool ClientFragTable::initialize(std::string& error)
     {
         if (bar_)
@@ -84,7 +92,7 @@ namespace OpenBlood2
                        [](const auto& a, const auto& b)
                        {
                            return a.player == b.player && a.object == b.object && a.name == b.name &&
-                                  a.character == b.character && a.frags == b.frags;
+                                  a.character == b.character && a.frags == b.frags && a.ping == b.ping;
                        }))
             return true;
         // Avoid the source unsigned underflow on tiny windows. Composition is
@@ -109,8 +117,7 @@ namespace OpenBlood2
                 canvas_.DrawSurfaceToSurface(&surface_, portrait, nullptr, 0, row);
             }
             const int text_y = row + int((bar_->height - font_.height) / 2);
-            // Original unknown-ping branch; measured pings remain separate.
-            draw_player("(-) " + p.name, portrait ? int(portrait->width) : 0, text_y);
+            draw_player(ping_name(p), portrait ? int(portrait->width) : 0, text_y);
             font_.draw(surface_, std::to_string(p.frags), int(bar_->width) - 20, text_y, 1);
         }
         for (std::size_t i = 0; i < surface_.rgba.size(); i += 4)
@@ -239,7 +246,7 @@ namespace OpenBlood2
                 {
                     if (++count >= maximum)
                         break; // Source nCount < nMax leaves the title row.
-                    draw(portraits_[p.character], "(-) " + p.name, p.frags, left,
+                    draw(portraits_[p.character], ping_name(p), p.frags, left,
                          int(player_start + (count - 1) * row_step), 0);
                     ++displayed;
                 }

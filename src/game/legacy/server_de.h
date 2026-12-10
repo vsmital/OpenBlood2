@@ -246,7 +246,7 @@ class ServerDE : public CSBase, public OpenBlood2::EffectQueries
     struct SoccerRules
     {
         int goal_value = 5;
-        bool use_team_size = false, zombie_skin = false;
+        bool use_team_size = false, zombie_skin = false, only_goal_scores = false;
     } soccer;
     bool friendly_fire = true, negative_team_frags = true; // Original host/dedicated defaults.
     std::array<int, 2> team_frags{}; // TeamMgr totals survive member departure, reset with the world.

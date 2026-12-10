@@ -6,6 +6,9 @@
 #include "../resource_fixture.h"
 #include "app/multiplayer_setup.h"
 #include "client/network_client.h"
+#include "game/original/PlayerObj.h"
+#include "game/original/SoccerObjects.h"
+#include "game/original/Spawner.h"
 #include "game/original/WeaponDefs.h"
 #include "net/character_files.h"
 #include "game/game_settings.h"
@@ -55,6 +58,12 @@ namespace
         CHECK(!multiplayer_map_path("worlds/multi/bb_Crypt.dat", GAMETYPE_BLOODBATH, false));
         CHECK(!multiplayer_map_path("worlds/multi/bb_../x.dat", GAMETYPE_BLOODBATH, false));
         CHECK(!multiplayer_map_path("worlds/multi/bb_crypt.dat", GAMETYPE_SINGLE, false));
+        // Soccer: "soc" maps, only in the Nightmares edition (the ball is add-on art).
+        CHECK(multiplayer_map_path("worlds_ao/multi_ao/soc_kickthehead1.dat", GAMETYPE_SOCCER, true));
+        CHECK(multiplayer_map_path("worlds/multi/soc_custom.dat", GAMETYPE_SOCCER, true));
+        CHECK(!multiplayer_map_path("worlds/multi/soc_custom.dat", GAMETYPE_SOCCER, false));
+        CHECK(!multiplayer_map_path("worlds_ao/multi_ao/bb_techno.dat", GAMETYPE_SOCCER, true));
+        CHECK(team_game_type(GAMETYPE_SOCCER) && network_game_type(GAMETYPE_SOCCER));
         // The join offer names a map either edition may hold; Hello decides which one applies.
         std::vector<std::uint8_t> bytes;
         WorldOffer offer{1, GAMETYPE_BLOODBATH, 16, "worlds_ao/multi_ao/bb_techno.dat"};
@@ -150,6 +159,130 @@ namespace
                      "for its edition, retail server refused the add-on map\n";
         return true;
     }
+    // Soccer over the network: a goal and an own goal through the authored goal objects reach
+    // every client's scores, notices and crowd sounds; the Spawner throws in the next ball.
+    bool soccer(const char* data)
+    {
+        std::string error;
+        Config retail;
+        retail.data_dir = path_from_utf8(data);
+        Config config = retail;
+        config.nightmares = true;
+        MultiplayerRules rules;
+        rules.end = MatchEnd::Never;
+        rules.zombie_ball = true;
+        constexpr const char* map = "worlds_ao/multi_ao/soc_kickthehead1";
+        {
+            ServerSession refused;
+            CHECK(!refused.start(retail, map, GAMETYPE_SOCCER, error, rules));
+            ServerSession wrong_mode;
+            CHECK(!wrong_mode.start(config, map, GAMETYPE_BLOODBATH, error, rules));
+            error.clear();
+        }
+        ServerSession server;
+        CHECK(server.start(config, map, GAMETYPE_SOCCER, error, rules));
+        ServerNetwork network(server);
+        network.lan_discovery = false;
+        CHECK(network.listen("127.0.0.1", 0, 3, error));
+        NetworkClient clients[2];
+        auto now = NetworkClient::Clock::now();
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            JoinProfile profile;
+            profile.team = DBYTE(i + 1);
+            profile.name = i ? "Red striker" : "Blue striker";
+            CHECK(clients[i].prepare(config, error) &&
+                  clients[i].connect("127.0.0.1", network.port(), profile, now, error));
+        }
+        const auto until = [&](auto condition)
+        {
+            for (unsigned tick = 0; tick < 1200; ++tick)
+            {
+                now += std::chrono::microseconds(16667);
+                CHECK(server.tick(error) && network.pump(now, error));
+                for (auto& client : clients)
+                {
+                    CHECK(client.update(now, {}, true, error));
+                    std::vector<PrivateEvent> events;
+                    client.take_events(events);
+                }
+                if (condition())
+                    return true;
+            }
+            error = "Soccer condition deadline";
+            return false;
+        };
+        CHECK(until([&] { return clients[0].ready() && clients[1].ready() && clients[1].players().roster().size() == 2; }));
+        CHECK(clients[0].players().mode() == GAMETYPE_SOCCER && clients[0].players().team() == 1);
+        auto& game = const_cast<GameSession&>(server.game());
+        SoccerBall* ball = nullptr;
+        SoccerGoal* goals[2]{};
+        Spawner* spawn = nullptr;
+        for (auto id : game.objects.snapshot())
+        {
+            auto* object = game.objects.get(id)->game.get();
+            if (auto* b = dynamic_cast<SoccerBall*>(object))
+                ball = b;
+            else if (auto* g = dynamic_cast<SoccerGoal*>(object))
+                goals[g->team - 1] = g;
+            else if (auto* s = dynamic_cast<Spawner*>(object))
+                spawn = s;
+        }
+        CHECK(ball && goals[0] && goals[1] && spawn);
+        const auto ball_id = game.objects.get(ball->m_hObject)->id;
+        CHECK(same_name(game.objects.get(ball_id)->state.m_Filename, "models_ao/worldobjects_ao/headball.abc"));
+        CHECK(until([&] { return clients[0].world().get(ball_id) && clients[1].world().get(ball_id); }));
+        auto* blue = dynamic_cast<CPlayerObj*>(game.objects.get(clients[0].joined().object)->game.get());
+        CHECK(blue && game.server.GetClientTeam(blue->GetClient()) == 1);
+        // Explicit stimuli through the original touch handlers: the striker touches the ball,
+        // then the ball touches the red team's goal.
+        CHECK(game.objects.engine_message(ball->m_hObject, MID_TOUCHNOTIFY, blue->m_hObject) &&
+              ball->last_player == blue->m_hObject);
+        CHECK(game.objects.engine_message(goals[1]->m_hObject, MID_TOUCHNOTIFY, ball->m_hObject));
+        CHECK(goals[1]->scores == 1 && goals[1]->score_error.empty() && blue->m_Frags == 5 && spawn->spawned == 1);
+        CHECK(until(
+            [&]
+            {
+                return clients[0].players().team_frags()[0] == 5 && clients[1].players().team_frags()[0] == 5 &&
+                       clients[0].speech().goal_notices == 1 && clients[1].speech().goal_notices == 1;
+            }));
+        CHECK(clients[1].players().player(clients[0].joined().object)->frags == 5);
+        CHECK(clients[0].speech().goal_sounds == 1 && clients[1].speech().goal_sounds == 1);
+        const auto& mine = clients[0].speech().notices();
+        const auto& theirs = clients[1].speech().notices();
+        CHECK(!mine.empty() && mine.back().text == "You scored a goal!");
+        CHECK(!theirs.empty() && theirs.back().text.starts_with("Blue striker scored a goal for "));
+        // The thrown-in replacement ball scores into the striker's own goal (NegTeamFrags is on).
+        auto* next = dynamic_cast<SoccerBall*>(game.server.HandleToObject(spawn->last_child));
+        CHECK(next && next != ball && same_name(game.objects.get(spawn->last_child)->state.m_Filename,
+                                                "models_ao/worldobjects_ao/headball.abc"));
+        CHECK(game.objects.engine_message(next->m_hObject, MID_TOUCHNOTIFY, blue->m_hObject));
+        CHECK(game.objects.engine_message(goals[0]->m_hObject, MID_TOUCHNOTIFY, next->m_hObject));
+        CHECK(goals[0]->scores == 1 && blue->m_Frags == 0 && spawn->spawned == 2);
+        CHECK(until(
+            [&]
+            {
+                return clients[1].players().team_frags()[0] == 0 && clients[0].speech().goal_notices == 2 &&
+                       clients[1].speech().goal_notices == 2;
+            }));
+        CHECK(clients[0].speech().notices().back().text == "You scored in the wrong goal!");
+        // SMSG_PINGTIMES: both clients learn both measured pings (at least 1 ms).
+        CHECK(until(
+            [&]
+            {
+                for (const auto& client : clients)
+                    for (const auto& p : client.players().roster())
+                        if (p.ping <= 0)
+                            return false;
+                return network.ping_updates > 0;
+            }));
+        for (auto& client : clients)
+            CHECK(client.disconnect(now));
+        CHECK(network.close());
+        std::cout << "Soccer on soc_kickthehead1: retail refused, replicated ball, goal and own goal scores, "
+                     "notices and crowd sounds on both clients, thrown-in balls, pings passed\n";
+        return true;
+    }
     // Three bots on every add-on map for a minute after their navigation graph.
     bool bots(const char* data)
     {
@@ -185,6 +318,33 @@ namespace
                   session.control_failures == 0);
         }
         std::cout << "Bots on every Nightmares Bloodbath map passed\n";
+        // Soccer: two bots per team go for the ball on both soccer maps.
+        for (const char* map : {"worlds_ao/multi_ao/soc_kickthehead1", "worlds_ao/multi_ao/soc_kickthehead2"})
+        {
+            MultiplayerRules rules;
+            rules.bots = 4;
+            rules.end = MatchEnd::Never;
+            ServerSession session;
+            CHECK(session.start(config, map, GAMETYPE_SOCCER, error, rules));
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(240);
+            while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+                CHECK(session.tick(error));
+            CHECK(session.bot_navigation_builds == 1);
+            for (unsigned i = 0; i < 120 * 60; ++i)
+            {
+                CHECK(session.tick(error));
+                for (const auto& warning : session.take_warnings())
+                {
+                    error = warning;
+                    CHECK(warning.find("Bot") == std::string::npos);
+                }
+            }
+            const auto& teams = session.game().server.team_frags;
+            std::cout << map << ": ball goals " << session.bot_ball_goals << ", team scores " << teams[0] << '/'
+                      << teams[1] << ", shots " << session.bot_shots << std::endl;
+            CHECK(session.bot_ball_goals > 0 && session.bot_failures == 0 && session.movement_failures == 0 &&
+                  session.control_failures == 0);
+        }
         return true;
     }
     // A data-only mod archive holding `bytes` as worlds/multi/<name>.dat.
@@ -395,6 +555,8 @@ int main(int argc, char** argv)
         return join(argv[2]) ? 0 : 1;
     if (argc == 3 && mode == "bots")
         return bots(argv[2]) ? 0 : 1;
+    if (argc == 3 && mode == "soccer")
+        return soccer(argv[2]) ? 0 : 1;
     if (argc >= 4 && argc <= 7 && mode == "pack")
         return pack(argv[2], argv[3], argc > 4 && std::string_view(argv[4]) == "nightmares",
                     argc > 5 ? unsigned(std::atoi(argv[5])) : 0, argc > 6 ? std::string_view(argv[6]) : "")

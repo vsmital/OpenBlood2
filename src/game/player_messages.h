@@ -225,6 +225,14 @@ namespace OpenBlood2
         int points = 0;
         HOBJECT capturer = nullptr; // Identity only; never dereferenced by presentation.
     };
+    // Original SMSG_SOCCERGOAL (CPlayerObj::SoccerGoal): scorer, frag change and the goal's team,
+    // broadcast to every connected player.
+    struct SoccerGoalEvent
+    {
+        HOBJECT scorer = nullptr; // Identity only.
+        int frags = 0;
+        DBYTE team = 0;
+    };
     struct BossHealth
     {
         float fraction = 0;
@@ -254,5 +262,5 @@ namespace OpenBlood2
         std::variant<PlayerInitRequest, BloodbathStart, PlayerRotation, PlayerPosition, PlayerPhysics, PlayerStats,
                      MissionObjectives, WorldExit, BossHealth, Conversation, InventoryAction, ScreenFade, VoiceEvent,
                      VoiceStop, PlayerDead, MusicCommand, ZoomView, SeeingEyeView, CreatureAttach, OrbView, CTFEvent,
-                     InventoryItems, PlayerText, WonkyVision, FinishHimVoice, PlayerFragged>;
+                     InventoryItems, PlayerText, WonkyVision, FinishHimVoice, PlayerFragged, SoccerGoalEvent>;
 } // namespace OpenBlood2

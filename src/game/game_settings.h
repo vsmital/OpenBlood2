@@ -23,28 +23,30 @@ constexpr bool local_game_type(unsigned type)
 }
 constexpr bool network_game_type(unsigned type)
 {
-    return type == GAMETYPE_BLOODBATH || type == GAMETYPE_TEAMPLAY || type == GAMETYPE_CTF;
+    return type == GAMETYPE_BLOODBATH || type == GAMETYPE_TEAMPLAY || type == GAMETYPE_CTF ||
+           type == GAMETYPE_SOCCER;
 }
+// CBloodServerShell::IsMultiplayerTeamBasedGame: CTF, Teams and the add-on's Soccer.
 constexpr bool team_game_type(unsigned type)
 {
-    return type == GAMETYPE_TEAMPLAY || type == GAMETYPE_CTF;
+    return type == GAMETYPE_TEAMPLAY || type == GAMETYPE_CTF || type == GAMETYPE_SOCCER;
 }
 // A normalized (lowercase) world path the network modes play: a DAT under worlds/multi/ whose
-// name starts with "bb" (Bloodbath and Team) or "ctf" (CTF), and with `addon` (the Nightmares
-// edition) the same under worlds_ao/multi_ao/. This is the original server's level filter
+// name starts with "bb" (Bloodbath and Team), "ctf" (CTF) or "soc" (Soccer, Nightmares only: the
+// ball is add-on art), and with `addon` (the Nightmares edition) the same under worlds_ao/multi_ao/. This is the original server's level filter
 // (NetStart_FillLevelList, NetStart_IsOkToDisplayLevel: prefix only, any case), so custom maps
 // such as "bbtower" or "bb_hang'em high2" qualify. Names are printable ASCII without
 // separators or ':'; paths stay within 100 bytes.
 constexpr bool multiplayer_map_path(std::string_view path, unsigned mode, bool addon)
 {
     constexpr std::string_view retail = "worlds/multi/", nightmares = "worlds_ao/multi_ao/", extension = ".dat";
-    const std::string_view prefix = mode == GAMETYPE_CTF ? "ctf" : "bb";
+    const std::string_view prefix = mode == GAMETYPE_CTF ? "ctf" : mode == GAMETYPE_SOCCER ? "soc" : "bb";
     std::size_t folder = 0;
     if (path.starts_with(retail))
         folder = retail.size();
     else if (addon && path.starts_with(nightmares))
         folder = nightmares.size();
-    if (!network_game_type(mode) || !folder || path.size() > 100 || !path.ends_with(extension) ||
+    if (!network_game_type(mode) || (mode == GAMETYPE_SOCCER && !addon) || !folder || path.size() > 100 || !path.ends_with(extension) ||
         path.size() <= folder + prefix.size() + extension.size())
         return false;
     const auto name = path.substr(folder, path.size() - folder - extension.size());
