@@ -34,17 +34,9 @@ engine (SDL3/SDL_GPU). This is a fork of
   - **Command line:** `--bots N` and `--bot-skill 1..5`, for the game and
     `blood2-server`.
   - A joining player takes a bot's slot, and the bot returns when a slot is free.
-- **Tunable skill.** An optional `bots_customization.cfg` in the user directory can
-  change any level's reaction time, aim error, turn rate, fire cone, vision
-  distance, awareness and hearing. Copy `config/bots_customization.example.cfg`
-  (shipped in every archive), keep only the lines you change, and edit them. A file
-  with an invalid value is ignored as a whole, and the match logs why. An older
-  `bot_skills.cfg` is still read when the new file is absent.
-- **Bot characters.** A `characters=` line in the same file picks who
-  the bots play, in order and repeating, for example
-  `characters=caleb, caleb, ophelia, prophet`. The add-on characters
-  (`malecultist`, `femalecultist`, `souldrudge`, `prophet`) are used only in a
-  Nightmares game and skipped otherwise.
+- **Customizable.** An optional `bots_customization.cfg` picks the bots'
+  characters and changes any value of any skill level (see
+  [Bot customization](#bot-customization)).
 - **Character loadouts.** As in the original, each character joins a network game
   with the weapons and attributes of its file in the game's `Players` folder
   (`Caleb.b2c`, `Ophelia.b2c`, `Ishmael.b2c`, `Gabby.b2c`); pickups only add
@@ -117,19 +109,71 @@ Use the server's address instead of `127.0.0.1` from another PC, with
 - **Stopping:** Ctrl+C stops the server, or `--ticks N` stops it after N ticks
   (60 per second). `blood2-server --help` lists every option.
 
-The user directory, where `bots_customization.cfg` goes, is:
+### Bot customization
+
+Optional: `bots_customization.cfg` in the user directory. Start from
+`config/bots_customization.example.cfg` (shipped in every archive, it lists every
+built-in value) and keep only the lines you change. The user directory is:
+
 - Windows: `%APPDATA%\OpenBlood2\Blood2`
 - Linux: `~/.local/share/OpenBlood2/Blood2`
 - macOS: `~/Library/Application Support/OpenBlood2/Blood2`
 
+One `key=value` per line; `#` starts a comment; spaces around `=` don't matter.
 The file is read whenever a match starts, on the graphical host or
-`blood2-server`. For example:
+`blood2-server`. If any line is not understood, a key appears twice or a value
+is out of its range, the **whole file is ignored**, the match plays with the
+built-in values and the log names the line (`Bot customization unchanged: …`).
+An older `bot_skills.cfg` is still read when the new file is absent.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `characters` | 1–16 names, comma-separated | characters bots join as, in order and repeating (default `caleb, ophelia, ishmael, gabriella`) |
+| `<level>.<value>` | see below | changes one value of one skill level, e.g. `3.reaction=0.4` |
+
+Character names are `caleb`, `ophelia`, `ishmael`, `gabriella` (or `gabby`) and
+the *Nightmares* characters `malecultist`, `femalecultist`, `souldrudge` and
+`prophet`; capitals, spaces, `-` and `_` are ignored. The add-on characters play
+only in a Nightmares game and are skipped otherwise. Bots are named after their
+character, numbered when several play the same one (`Ishmael (bot 2)`).
+
+The number of bots and their level are not in the file: use the host page's
+`Bots` and `Bot skill` rows or `--bots N` and `--bot-skill 1..5`. One level
+applies to every bot of a match.
+
+#### Skill levels
+
+Each level 1 (easy) to 5 (expert) is a set of eight values. Angles are in
+radians (1 radian = 57 degrees); distances are in game units.
+
+| Value | Range | What it does | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|---|
+| `reaction` | 0.05–5 s | time an enemy must be in sight before the first shot; starts again when the bot picks a new enemy or loses sight of it for a second | 1.8 | 1.15 | 0.5 | 0.3 | 0.2 |
+| `aim_error` | 0–0.6 rad | largest random aim offset, drawn anew every 0.3–0.6 s (sideways the full value, up/down half of it), larger against a running enemy | 0.3 (17°) | 0.17 (10°) | 0.065 (4°) | 0.032 (2°) | 0.018 (1°) |
+| `turn_rate` | 0.5–30 rad/s | how fast the bot can turn its view, in fights and while moving around | 2 (115°/s) | 3.2 | 6 | 9 | 12 (690°/s) |
+| `fire_cone` | 0–0.5 rad | how far off target the aim may still be when the bot fires, on top of the target's own width | 0.015 | 0.025 | 0.035 | 0.05 | 0.06 |
+| `vision` | 200–10000 units | farthest distance at which the bot notices an enemy; it also needs a clear line of sight and the enemy within 160° of where it looks, unless already fighting it | 1200 | 1800 | 3000 | 4000 | 5000 |
+| `awareness` | 0–1 | how much the bot wants items (health, armor, weapons, ammo; low values take only what it needs most), how far it leads moving targets with projectiles, and how often it uses alternate fire and throws remote bombs | 0.15 | 0.3 | 0.65 | 0.85 | 1 |
+| `hearing` | 0–1 | quietest enemy sound the bot turns towards (1 = deaf); it never fires at a sound alone | 0.55 | 0.4 | 0.22 | 0.14 | 0.08 |
+| `agility` | 0–1 | in a fight, the chance of strafing (otherwise it stands or only keeps its distance) and of running instead of walking, decided every 0.6–3.2 s; also how often it jumps | 0.1 | 0.3 | 0.65 | 0.85 | 1 |
+
+Tips: a lower `aim_error` and a shorter `reaction` make bots hit harder; a
+larger `fire_cone` makes them fire more often but miss more; `agility` decides
+how hard they are to hit; `vision` mostly matters on large open maps.
+
+Example:
 
 ```ini
+# Two Calebs, then Ophelia and the Prophet (Nightmares only), repeating.
+characters=caleb, caleb, ophelia, prophet
 # Easy bots react even slower; expert bots see across any map.
 1.reaction=2.0
 5.vision=10000
 ```
+
+Bots build a navigation graph for each map the first time it is played (a few
+seconds, during which they may stand still); it is kept in the user directory's
+`cache/navigation` folder.
 
 ### Nightmares and custom maps
 
