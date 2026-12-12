@@ -1006,6 +1006,73 @@ namespace
         std::cout << "Configured bot characters: add-on Prophet skipped in retail, joined in Nightmares\n";
         return true;
     }
+    // Aim report: four bots of each skill level on bb_crypt for 60 s, holding only
+    // the Beretta (hitscan, no alternate) with infinite ammunition. Damage is every
+    // drop of a living player's health plus armor. Higher levels must deal more
+    // damage per round fired.
+    bool accuracy(const char* data)
+    {
+        std::string error;
+        Config config;
+        config.data_dir = path_from_utf8(data);
+        std::array<double, 5> per_round{};
+        for (unsigned level = 1; level <= 5; ++level)
+        {
+            MultiplayerRules rules;
+            rules.bots = 4;
+            rules.bot_skill = level;
+            rules.end = MatchEnd::Never;
+            ServerSession session;
+            CHECK(session.start(config, "multi/bb_crypt", GAMETYPE_BLOODBATH, error, rules));
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+            while (!session.bot_navigation_builds && std::chrono::steady_clock::now() < deadline)
+                CHECK(session.tick(error));
+            CHECK(session.bot_navigation_builds == 1);
+            const auto fires = session.weapon_fires, shots = session.bot_shots;
+            std::map<CPlayerObj*, float> last;
+            double damage = 0;
+            for (unsigned i = 0; i < 60 * 60; ++i)
+            {
+                for (const auto id : session.game().objects.snapshot())
+                    if (auto* record = session.game().objects.get(id))
+                        if (auto* player = dynamic_cast<CPlayerObj*>(record->game.get()))
+                        {
+                            const bool alive = !player->m_damage.IsDead();
+                            const float total = player->m_damage.m_fHitPoints + player->m_damage.m_fArmorPoints;
+                            if (const auto found = last.find(player); alive && found != last.end() &&
+                                                                       total < found->second)
+                                damage += found->second - total;
+                            if (alive)
+                                last[player] = total;
+                            else
+                                last.erase(player);
+                            if (alive && i % 30 == 0)
+                            {
+                                auto& inventory = player->m_InventoryMgr;
+                                const auto* current = inventory.CurrentWeapon();
+                                if (!current || current->data.m_nType != WEAP_BERETTA || inventory.GetWeapon(2))
+                                {
+                                    inventory.ClearWeapons();
+                                    inventory.ObtainWeapon(WEAP_BERETTA);
+                                    inventory.ChangeWeapon(WEAP_BERETTA);
+                                }
+                                inventory.SetInfiniteAmmo(true);
+                            }
+                        }
+                CHECK(session.tick(error));
+                session.take_warnings();
+            }
+            const auto rounds = session.weapon_fires - fires;
+            per_round[level - 1] = rounds ? damage / double(rounds) : 0;
+            std::cout << "  skill " << level << ": rounds " << rounds << ", firing ticks "
+                      << session.bot_shots - shots << ", damage " << damage << ", damage per round "
+                      << per_round[level - 1] << '\n';
+            CHECK(rounds > 0 && session.bot_failures == 0);
+        }
+        CHECK(per_round[4] > per_round[0]);
+        std::cout << "Bot aim report: expert bots deal more damage per round than easy ones\n";
+        return true;
+    }
     bool alternate(const char* data, const char* only)
     {
         std::string error;
@@ -2416,6 +2483,8 @@ int main(int argc, char** argv)
         return alternate(argv[2], argc == 4 ? argv[3] : nullptr) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "loadouts")
         return loadouts(argv[2]) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[1]) == "accuracy")
+        return accuracy(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "characters")
         return characters(argv[2]) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[1]) == "host_thread")

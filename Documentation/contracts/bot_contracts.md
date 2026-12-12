@@ -406,8 +406,19 @@ they are tuning kept in `bot_brain.cpp`.
   - Aim noise is resampled about three times a second and grows with target
     speed. The view turns at the skill's turn rate.
   - Primary fire waits the skill's reaction time after acquisition. It needs the
-    target in view, in range, loaded hands (or melee) and an aim error inside the
-    target's angular size plus the skill's cone. Alternate fire: lot B7.
+    target in view, in range, loaded hands (or melee) and the view within the
+    target's angular size plus the skill's cone of the *intended* aim (the target
+    plus the current aim noise). Alternate fire: lot B7.
+  - **Aim noise makes misses (2026-12-12).** Until then the cone was measured to
+    the true target, so a bot whose noise exceeded the cone held fire until a
+    small error was drawn: aim noise only delayed shots, and every level hit
+    about as often per round. Measured by `network.bot_accuracy` (4 bots,
+    bb_crypt, Beretta only, 60 s per level), damage per round fired went from
+    3.4 / 2.8 / 3.6 / 3.5 / 3.1 at levels 1–5 to 1.6 / 2.0 / 3.0 / 3.8 / 3.1.
+    Lower levels now fire more often (easy: 187 → 478 rounds a minute in that
+    test) and miss more; total damage per minute moved from 633 / 801 / 1479 /
+    1521 / 1187 to 777 / 882 / 1218 / 1219 / 1200. The same fix was found in
+    another bot project's development.
   - **Teammates in the way (team modes, 2026-12-03).** A ready shot is held
     (`bot_friendly_holds`, counted per tick) when a visible teammate's box,
     widened by 16 units plus 0.06 per unit of distance for spread, crosses the

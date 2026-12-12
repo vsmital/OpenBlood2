@@ -1013,8 +1013,12 @@ namespace OpenBlood2
             const bool ready = ticks_ >= mind.acquired_tick + std::uint64_t(skill.reaction * 60);
             const bool in_range = use_alternate || !weapon || distance <= weapon->far * 1.3f;
             const bool loaded = use_alternate || (weapon && (weapon->melee || bot.loadout->ammunition[0] > 0));
-            bool fire = mind.visible && ready && in_range && loaded && std::abs(bot_angle(bot.yaw, yaw)) < cone &&
-                        std::abs(bot.pitch - pitch) < cone * 1.5f;
+            // The cone is measured to where the bot means to aim (target plus its aim
+            // error), so aim error makes misses; measured to the true target it only
+            // held fire until a small error was drawn (2026-12-12).
+            bool fire = mind.visible && ready && in_range && loaded &&
+                        std::abs(bot_angle(bot.yaw, yaw + mind.error_yaw)) < cone &&
+                        std::abs(bot.pitch - (pitch + mind.error_pitch)) < cone * 1.5f;
             // Team safety with the alternate's own splash radius.
             BotWeapon checked = weapon ? *weapon : BotWeapon{};
             if (use_alternate)

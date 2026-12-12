@@ -151,7 +151,7 @@ radians (1 radian = 57 degrees); distances are in game units.
 | `reaction` | 0.05–5 s | time an enemy must be in sight before the first shot; starts again when the bot picks a new enemy or loses sight of it for a second | 1.8 | 1.15 | 0.5 | 0.3 | 0.2 |
 | `aim_error` | 0–0.6 rad | largest random aim offset, drawn anew every 0.3–0.6 s (sideways the full value, up/down half of it), larger against a running enemy | 0.3 (17°) | 0.17 (10°) | 0.065 (4°) | 0.032 (2°) | 0.018 (1°) |
 | `turn_rate` | 0.5–30 rad/s | how fast the bot can turn its view, in fights and while moving around | 2 (115°/s) | 3.2 | 6 | 9 | 12 (690°/s) |
-| `fire_cone` | 0–0.5 rad | how far off target the aim may still be when the bot fires, on top of the target's own width | 0.015 | 0.025 | 0.035 | 0.05 | 0.06 |
+| `fire_cone` | 0–0.5 rad | how far from where it means to aim (the target plus its aim error) the view may still be when the bot fires, on top of the target's own width | 0.015 | 0.025 | 0.035 | 0.05 | 0.06 |
 | `vision` | 200–10000 units | farthest distance at which the bot notices an enemy; it also needs a clear line of sight and the enemy within 160° of where it looks, unless already fighting it | 1200 | 1800 | 3000 | 4000 | 5000 |
 | `awareness` | 0–1 | how much the bot wants items (health, armor, weapons, ammo; low values take only what it needs most), how far it leads moving targets with projectiles, and how often it uses alternate fire and throws remote bombs | 0.15 | 0.3 | 0.65 | 0.85 | 1 |
 | `hearing` | 0–1 | quietest enemy sound the bot turns towards (1 = deaf); it never fires at a sound alone | 0.55 | 0.4 | 0.22 | 0.14 | 0.08 |

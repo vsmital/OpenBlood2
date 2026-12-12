@@ -182,6 +182,7 @@ namespace OpenBlood2
                 if (result == FireResult::Fired)
                 {
                     ++p.fired[hand];
+                    ++weapon_fires;
                     weapon_alternate_fires += actual.alternate;
                 }
                 else if (result == FireResult::Dry || result == FireResult::Blocked)
